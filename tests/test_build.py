@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -248,6 +250,29 @@ esac
         result, commands = self.invoke(system="Darwin", arch="arm64", status="Stopped")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("<start> <--tty=false> <kiwi-builder>", commands)
+
+    def test_workflow_package_members_preserve_basenames_and_optional_manifests(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
+        (step,) = [step for step in workflow["jobs"]["build"]["steps"] if step.get("id") == "package"]
+        script, separator, _ = step["run"].partition("\ntar -C ")
+        self.assertTrue(separator, "Run the member selection immediately before archive creation")
+        for manifests in ((), ("image with spaces.packages",), ("-first.packages", "second with spaces.packages")):
+            with self.subTest(manifests=manifests), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp) / "output/aarch64"
+                directory.mkdir(parents=True)
+                image = "image with spaces.qcow2"
+                for name in (image, *manifests):
+                    (directory / name).touch()
+                result = subprocess.run(  # noqa: S603 -- Exercise repository shell with disposable package fixtures.
+                    ["bash", "-c", script + '\nprintf "%s\\0" "${members[@]}"\n'],  # noqa: S607 -- Use host Bash.
+                    cwd=tmp,
+                    env={**os.environ, "BUILD_ARCH": "aarch64", "FEDORA_VERSION": "44", "GITHUB_SHA": "0123456789"},
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.split(b"\0")[:-1], [name.encode() for name in (image, *manifests)])
 
     def test_export_contains_only_deliverables(self):
         with tempfile.TemporaryDirectory() as tmp:

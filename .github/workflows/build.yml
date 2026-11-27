@@ -97,10 +97,7 @@ jobs:
           image=${images[0]}
           artifact="fedora-${FEDORA_VERSION}-${BUILD_ARCH}-${GITHUB_SHA:0:8}"
           manifests=("output/$BUILD_ARCH/"*.packages)
-          members=("$(basename "$image")")
-          for manifest in "${manifests[@]}"; do
-            members+=("$(basename "$manifest")")
-          done
+          members=("${image##*/}" "${manifests[@]##*/}")
           tar -C "output/$BUILD_ARCH" -I 'zstd -T0 -3' -cf "$artifact.tar.zst" -- "${members[@]}"
           echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
           export IMAGE_FILE="$image" ARTIFACT_NAME="$artifact"
