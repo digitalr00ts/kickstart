@@ -57,7 +57,6 @@ repos:
         entry: mise exec -- shuck format
         language: system
         types: [shell]
-        stages: [manual]  # target-stage: pre-commit; existing shell needs formatting
       - id: jactionlint
         name: Validate GitHub Actions (jactionlint)
         entry: mise exec -- jactionlint --shellcheck= --ruff=ruff
