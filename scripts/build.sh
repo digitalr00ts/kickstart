@@ -9,12 +9,21 @@ NATIVE_ARCH=$(uname -m)
 OUTPUT_DIR=${OUTPUT_DIR:-"$ROOT/output"}
 LIMA_INSTANCE=${LIMA_INSTANCE:-kiwi-builder}
 
-err() { echo "Error: $*" >&2; exit 1; }
+err() {
+  echo "Error: $*" >&2
+  exit 1
+}
 normalize_arch() {
   case "$1" in
-    arm64|aarch64) echo aarch64 ;;
-    amd64|x86_64) echo x86_64 ;;
-    *) err "Unsupported architecture '$1'. Use x86_64 or aarch64." ;;
+    arm64 | aarch64)
+      echo aarch64
+      ;;
+    amd64 | x86_64)
+      echo x86_64
+      ;;
+    *)
+      err "Unsupported architecture '$1'. Use x86_64 or aarch64."
+      ;;
   esac
 }
 ARCH=$(normalize_arch "$ARCH")
@@ -28,7 +37,7 @@ OUTPUT_DIR=$(CDPATH='' cd -- "$OUTPUT_DIR" && pwd)
 case "$(uname -s)" in
   Linux)
     cd -- "$ROOT"
-    command -v uv >/dev/null || err 'uv not found.'
+    command -v uv > /dev/null || err 'uv not found.'
     export UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT:-"$ROOT/.venv"}
     [[ $UV_PROJECT_ENVIRONMENT == /* ]] || UV_PROJECT_ENVIRONMENT="$ROOT/$UV_PROJECT_ENVIRONMENT"
     uv sync --group build --frozen
@@ -47,7 +56,7 @@ case "$(uname -s)" in
         shopt -s nullglob dotglob
         entries=("$final_output"/*)
         shopt -u nullglob dotglob
-        (( ${#entries[@]} == 0 )) || err "Output is not empty: $final_output."
+        ((${#entries[@]} == 0)) || err "Output is not empty: $final_output."
       fi
     }
     check_output
@@ -57,14 +66,14 @@ case "$(uname -s)" in
       local status=$?
       trap - EXIT
       rm -rf -- "$host_output"
-      if (( status != 0 )) && [[ -n $guest_output ]]; then
+      if ((status != 0)) && [[ -n $guest_output ]]; then
         printf 'Guest output retained at %s\n' "$guest_output" >&2
       fi
       exit "$status"
     }
     trap cleanup EXIT
     mkdir -- "$host_output/$ARCH"
-    command -v limactl >/dev/null || err 'limactl not found; install Lima.'
+    command -v limactl > /dev/null || err 'limactl not found; install Lima.'
     # The guest must see source paths at the same absolute location.
     case "$ROOT/" in "$HOME/"*) ;; *) err 'Place the repository under home for the Lima shared mount.' ;; esac
     listing=$(limactl list --format '{{.Name}} {{.Status}}')
@@ -73,17 +82,23 @@ case "$(uname -s)" in
       if [[ $name == "$LIMA_INSTANCE" ]]; then status=$state; fi
     done <<< "$listing"
     case "$status" in
-      '') limactl start --tty=false --name "$LIMA_INSTANCE" "$ROOT/lima/kiwi-builder.yaml" ;;
-      Stopped) limactl start --tty=false "$LIMA_INSTANCE" ;;
+      '')
+        limactl start --tty=false --name "$LIMA_INSTANCE" "$ROOT/lima/kiwi-builder.yaml"
+        ;;
+      Stopped)
+        limactl start --tty=false "$LIMA_INSTANCE"
+        ;;
       Running) ;;
-      *) err "Builder has unsupported status '$status'." ;;
+      *)
+        err "Builder has unsupported status '$status'."
+        ;;
     esac
     guest_output=$(limactl shell "$LIMA_INSTANCE" mktemp -d /opt/kiwi-build/output/build.XXXXXXXX)
     limactl shell --workdir "$ROOT" "$LIMA_INSTANCE" env \
       "OUTPUT_DIR=$guest_output" UV_PROJECT_ENVIRONMENT=/opt/kiwi-build/.venv \
       bash "$ROOT/scripts/build.sh" "$VERSION" "$ARCH"
-    limactl shell "$LIMA_INSTANCE" sudo bash "$ROOT/scripts/export-image.sh" "$guest_output/$ARCH" | \
-      tar -xf - -C "$host_output/$ARCH"
+    limactl shell "$LIMA_INSTANCE" sudo bash "$ROOT/scripts/export-image.sh" "$guest_output/$ARCH" \
+      | tar -xf - -C "$host_output/$ARCH"
     check_output
     if [[ -d $final_output ]]; then rmdir -- "$final_output"; fi
     # Move into the parent so a competing destination is never treated as a container.
@@ -92,6 +107,8 @@ case "$(uname -s)" in
     limactl shell "$LIMA_INSTANCE" sudo rm -rf -- "$guest_output"
     guest_output=
     ;;
-  *) err 'Only Linux and macOS build hosts are supported.' ;;
+  *)
+    err 'Only Linux and macOS build hosts are supported.'
+    ;;
 esac
 printf 'Artifacts: %s/%s\n' "$OUTPUT_DIR" "$ARCH"
