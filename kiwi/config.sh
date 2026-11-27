@@ -1,4 +1,5 @@
 #!/bin/bash
+# Apply the base image security policy and remove build-time state.
 set -euxo pipefail
 
 passwd -l root

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Stream only the finished QCOW2 and optional package manifests from KIWI output.
 set -euo pipefail
 cd -- "${1:?Supply the KIWI target directory}"
 shopt -s nullglob
