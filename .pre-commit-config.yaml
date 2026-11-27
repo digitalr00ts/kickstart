@@ -76,7 +76,7 @@ repos:
         files: (\.toml$)
       - id: tombi-format
         name: Check TOML formatting (Tombi)
-        entry: mise exec -- tombi format --check --offline
+        entry: mise exec -- tombi format --offline
         language: system
         files: (\.toml$)
       - id: rumdl
