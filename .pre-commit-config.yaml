@@ -54,7 +54,7 @@ repos:
         files: (\.sh$|^\.github/workflows/.*\.ya?ml$)
       - id: shuck-format
         name: Check shell formatting (shuck)
-        entry: mise exec -- shuck format --check
+        entry: mise exec -- shuck format
         language: system
         types: [shell]
         stages: [manual]  # target-stage: pre-commit; existing shell needs formatting
