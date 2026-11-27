@@ -1,0 +1,16 @@
+[lint]
+select        = [ "ALL" ]
+extend-select = [ "google" ]
+
+[lint.per-file-ignores]
+".github/workflows/*.y*ml" = [ "S081" ]
+
+[format]
+indent-style       = "space"
+indent-width       = 2
+binary-next-line   = true
+switch-case-indent = true
+space-redirects    = true
+keep-padding       = true
+function-next-line = false
+never-split        = false
