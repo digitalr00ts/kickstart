@@ -59,21 +59,21 @@ image:
     version: 44.1.7
   - '@profiles': x86_64
     type:
-      &oem_type
-      '@bootpartition': 'false'
-      '@btrfs_root_is_snapper_snapshot': 'true'
-      '@filesystem': btrfs
-      '@firmware': efi
-      '@format': qcow2
-      '@image': oem
       '@kernelcmdline': console=ttyS0,115200n8 console=tty0
-      bootloader:
-        '@name': grub2
-      oemconfig:
-        oem-resize: 'true'
-      size:
-        '#text': '10'
-        '@unit': G
+      <<: &oem_type
+        '@bootpartition': 'false'
+        '@btrfs_root_is_snapper_snapshot': 'true'
+        '@filesystem': btrfs
+        '@firmware': efi
+        '@format': qcow2
+        '@image': oem
+        bootloader:
+          '@name': grub2
+        oemconfig:
+          oem-resize: 'true'
+        size:
+          '#text': '10'
+          '@unit': G
   - '@profiles': aarch64
     type:
       <<: *oem_type
