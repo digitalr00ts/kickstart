@@ -167,6 +167,7 @@ esac
         )
         self.assertEqual(result.output_entries, ["aarch64"])
         self.assertIn("<sudo> <rm> <-rf> <--> </opt/kiwi-build/output/build.test>", commands)
+        self.assertNotIn("Guest output retained", result.stderr)
 
     def test_macos_rejects_occupied_output_before_any_lima_call(self):
         for occupied in ("nonempty", "file", "symlink", "dangling"):
@@ -196,6 +197,16 @@ esac
                 self.assertEqual(result.output_entries, [])
                 self.assertNotIn("<sudo> <rm>", commands)
                 self.assertIn("Guest output retained at /opt/kiwi-build/output/build.test", result.stderr)
+                self.assertNotIn("Artifacts:", result.stdout)
+
+    def test_macos_failure_before_guest_allocation_removes_host_staging(self):
+        for options in ({"fail": "lima"}, {"status": "Broken"}):
+            with self.subTest(**options):
+                result, commands = self.invoke(system="Darwin", arch="arm64", **options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.output_entries, [])
+                self.assertNotIn("<sudo> <rm>", commands)
+                self.assertNotIn("Guest output retained", result.stderr)
                 self.assertNotIn("Artifacts:", result.stdout)
 
     def test_macos_preserves_files_created_during_build(self):

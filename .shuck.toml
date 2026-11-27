@@ -4,6 +4,8 @@ extend-select = [ "google" ]
 
 [lint.per-file-ignores]
 ".github/workflows/*.y*ml" = [ "S081" ]
+# Keep native/Lima dispatch and its staging cleanup together rather than splitting for line count.
+"scripts/build.sh"         = [ "S080" ]
 
 [format]
 indent-style       = "space"
