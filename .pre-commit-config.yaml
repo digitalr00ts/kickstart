@@ -86,7 +86,7 @@ repos:
         types: [markdown]
       - id: ruff
         name: Lint Python (Ruff)
-        entry: mise exec -- ruff check
+        entry: mise exec -- ruff check --fix
         language: system
         types: [python]
       - id: ruff-format
