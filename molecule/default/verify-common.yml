@@ -11,14 +11,16 @@
   changed_when: false
 
 - name: Verify completed system boot
-  ansible.builtin.command: systemctl is-system-running --wait
+  # Check global boot completion without changing service state.
+  ansible.builtin.command: systemctl is-system-running --wait  # noqa: command-instead-of-module
   timeout: 240
   register: boot_status
   changed_when: false
   failed_when: boot_status.rc not in [0, 1]
 
 - name: List failed system services
-  ansible.builtin.command: systemctl --failed --no-legend --plain --no-pager
+  # Inspect all failed units without starting or repairing services.
+  ansible.builtin.command: systemctl --failed --no-legend --plain --no-pager  # noqa: command-instead-of-module
   register: failed_services
   changed_when: false
 

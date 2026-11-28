@@ -58,7 +58,8 @@ Run the KIWI system hook through `mise run check-kiwi` to share the `uv.lock`-pi
 This task validates both architecture profiles and may synchronize `.venv`; Java/Jing remains a host prerequisite.
 Run Ansible lint through `mise run lint-ansible` using the frozen uv `lint` dependency group.
 Keep this task check-only by default; pass `--fix` to apply changes.
-The manual `ansible-lint` hook retains `--fix` and scans the whole repository, even when no files match.
+Keep the manual `ansible-lint` hook check-only; it scans the whole repository, even when no files match.
+Run `mise run lint-ansible --fix` explicitly to apply fixes, then review the diff.
 Both invocations use the same `uv.lock`-pinned version and may synchronize `.venv`.
 Keep the current stages explicit:
 

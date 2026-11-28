@@ -103,7 +103,7 @@ repos:
         name: ansible-lint
         entry: mise run lint-ansible
         language: system
-        args: [-v, --force-color, --fix]
+        args: [-v, --force-color]
         pass_filenames: false
         always_run: true
         stages: [manual]
