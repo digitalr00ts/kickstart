@@ -20,10 +20,12 @@ class SecurityHookTests(unittest.TestCase):
 
     def test_audit_runs_offline_on_all_workflows_at_commit_time(self) -> None:
         self.assertIn("pre-commit", self.hook.get("stages", ["pre-commit"]))
-        self.assertEqual(
-            shlex.split(self.hook["entry"]),
-            ["mise", "exec", "--", "zizmor", "--offline", ".github/workflows"],
-        )
+        command = shlex.split(self.hook["entry"])
+        self.assertIn("zizmor", command)
+        self.assertIn("--pedantic", command)
+        self.assertIn("--offline", command)
+        self.assertIn(".github/workflows", command)
+        self.assertNotIn("--fix", command)
         self.assertFalse(self.hook["pass_filenames"])
 
     def test_workflow_and_lockfile_changes_select_the_audit(self) -> None:
