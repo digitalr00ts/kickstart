@@ -42,8 +42,8 @@ repos:
         language: system
         files: \.(yaml|yml|kiwi)$
       - id: ryl-format
-        name: Check YAML formatting (ryl)
-        entry: mise exec -- ryl format --check --config-file .config/ryl.toml
+        name: Format YAML (ryl)
+        entry: mise exec -- ryl format --config-file .config/ryl.toml
         language: system
         files: \.(yaml|yml|kiwi)$
       - id: shuck
@@ -53,7 +53,7 @@ repos:
         types_or: [shell, yaml]
         files: (\.sh$|^\.github/workflows/.*\.ya?ml$)
       - id: shuck-format
-        name: Check shell formatting (shuck)
+        name: Format shell (shuck)
         entry: mise exec -- shuck format
         language: system
         types: [shell]
@@ -74,22 +74,22 @@ repos:
         language: system
         files: (\.toml$)
       - id: tombi-format
-        name: Check TOML formatting (Tombi)
+        name: Format TOML (Tombi)
         entry: mise exec -- tombi format --offline
         language: system
         files: (\.toml$)
       - id: rumdl
-        name: Check Markdown (rumdl)
-        entry: mise exec -- rumdl check --config .config/rumdl.toml
+        name: Lint and fix Markdown (rumdl)
+        entry: mise exec -- rumdl check --fix --config .config/rumdl.toml
         language: system
         types: [markdown]
       - id: ruff
-        name: Lint Python (Ruff)
+        name: Lint and fix Python (Ruff)
         entry: mise exec -- ruff check --fix
         language: system
         types: [python]
       - id: ruff-format
-        name: Check Python formatting (Ruff)
+        name: Format Python (Ruff)
         entry: mise exec -- ruff format
         language: system
         types: [python]

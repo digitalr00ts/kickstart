@@ -26,6 +26,9 @@ mise run lint
 ```
 
 Install mise first; use `mise run lint` for `prek run --all-files`.
+Run the same formatting and lint hooks locally and in CI;
+hook-applied edits fail the CI run rather than being committed.
+Review and stage local fixes before retrying a commit.
 Install system Java/Jing for KIWI description validation.
 Share tool pins from `mise.toml` and `mise.lock` between local checks and CI through `mise exec` system hooks.
 Run the manual Ansible lint hook through `mise run lint:ansible` using the frozen uv lint dependency group.

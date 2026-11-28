@@ -70,18 +70,19 @@ Keep the current stages explicit:
 | Shell              | Shuck lint and formatting                                       | None                               |
 | GitHub Actions     | jactionlint; Shuck lint; pedantic offline zizmor security audit | Trusted online security audit      |
 | TOML               | Tombi lint and formatting                                       | None                               |
-| YAML and KIWI YAML | YAML checks; ryl lint and format checks; KIWI validation        | None                               |
-| Markdown           | rumdl lint; shared text hooks                                   | None                               |
+| YAML and KIWI YAML | YAML checks; ryl lint and formatting; KIWI validation           | None                               |
+| Markdown           | rumdl lint with fixes; shared text hooks                        | None                               |
 | Python             | Ruff lint with fixes; Ruff formatting                           | `check:python` regressions         |
 | Ansible            | Shared YAML checks                                              | Manual `ansible-lint` hook         |
 | JavaScript         | Shared text hooks; no dedicated JavaScript linter or formatter  | `check:artifacts` Node regressions |
 
 Run fast lint checks and deterministic formatters before committing.
-Expect whitespace, smartquote, Shuck, Tombi and Ruff hooks to modify files;
-ryl formatting and rumdl hooks currently check without fixing.
+Expect whitespace, smartquote, Shuck, Tombi, Ruff, ryl formatting and rumdl hooks to modify files.
+Keep spelling and security hooks non-fixing; review their findings manually.
 Review hook-applied changes, stage the intended files again, then retry the commit.
 Keep image builds, VM boots and other expensive checks outside commit hooks.
-Run the same pinned hooks over all tracked files in CI; reject violations rather than committing automated fixes.
+Run the same pinned hooks over all tracked files in CI.
+Let the hook runner fail when a hook modifies tracked files or reports an unresolved issue; never commit CI fixes.
 
 Run the active offline security audit with `mise exec -- prek run zizmor --all-files`.
 Audit all workflows when any workflow YAML or `actions.lock` changes, including lockfile-only commits.
