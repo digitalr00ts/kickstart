@@ -244,7 +244,7 @@ class MiseDispatchTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, [command])
 
-    def test_lima_cmd_preserves_defaults_arguments_and_propagates_failure(self):
+    def test_lima_preserves_defaults_arguments_and_propagates_failure(self):
         for args, instance_env, expected in (
             ([], None, ["stop", "kiwi-builder"]),
             (["start"], None, ["start", "kiwi-builder"]),
@@ -257,10 +257,10 @@ class MiseDispatchTests(unittest.TestCase):
                 else:
                     self.env["LIMA_INSTANCE"] = instance_env
                 command = ["limactl", *expected]
-                result, calls = self.dispatch("lima:cmd", *args)
+                result, calls = self.dispatch("lima", *args)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, [command])
-                result, calls = self.dispatch("lima:cmd", *args, fail_call=command)
+                result, calls = self.dispatch("lima", *args, fail_call=command)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, [command])
 

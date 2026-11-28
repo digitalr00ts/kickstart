@@ -89,7 +89,7 @@ run         = "rm -rf output/ build/ .kiwi-* ./*.qcow2"
 description = "Create and start the Fedora builder (macOS only)"
 run         = 'limactl start --tty=false --name "${LIMA_INSTANCE:-kiwi-builder}" lima/kiwi-builder.yaml'
 
-[tasks."lima:cmd"]
+[tasks.lima]
 description = "Control the Lima builder (macOS only)"
 usage       = '''
 arg "[command]" default="stop"

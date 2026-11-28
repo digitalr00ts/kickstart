@@ -30,15 +30,15 @@ Fix:
 
 ```bash
 mise exec -- limactl list
-mise run lima:cmd stop kiwi-builder
-mise run lima:cmd start kiwi-builder
+mise run lima stop kiwi-builder
+mise run lima start kiwi-builder
 ```
 
 If startup still fails, inspect Lima logs and local virtualization/network requirements.
 Only recreate the instance after preserving any needed builder-local files; deletion discards its VM disk:
 
 ```bash
-mise run lima:cmd delete kiwi-builder
+mise run lima delete kiwi-builder
 mise run build
 ```
 
@@ -97,7 +97,7 @@ setting only one is rejected.
 Keep `kiwi-builder` running and ensure it can access the image and private test state through the writable home mount:
 
 ```bash
-mise run lima:cmd start kiwi-builder
+mise run lima start kiwi-builder
 mise exec -- limactl shell kiwi-builder sudo dnf install -y libguestfs-tools-c
 ```
 
