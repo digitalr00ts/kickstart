@@ -110,7 +110,7 @@ class MiseDispatchTests(unittest.TestCase):
             calls, [["bash", "scripts/build.sh", "--output-dir", "output with spaces", "--arch", "aarch64"]]
         )
 
-    def test_check_all_runs_suites_in_order_and_stops_at_each_failure(self):
+    def test_check_runs_suites_in_order_and_stops_at_each_failure(self):
         expected = [
             [
                 "uv",
@@ -149,12 +149,12 @@ class MiseDispatchTests(unittest.TestCase):
                 result, calls = self.dispatch(task)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, [command])
-        result, calls = self.dispatch("check-all")
+        result, calls = self.dispatch("check")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls, expected)
         for index, call in enumerate(expected):
             with self.subTest(failing_suite=call):
-                result, calls = self.dispatch("check-all", fail_call=call)
+                result, calls = self.dispatch("check", fail_call=call)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, expected[: index + 1])
 

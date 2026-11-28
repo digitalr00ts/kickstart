@@ -34,12 +34,12 @@ See [Development](development.md#local-validation-commands) for manual-stage che
 Run lightweight helper regressions with:
 
 ```bash
-mise run check-all
+mise run check
 ```
 
-Use `mise run check-all` for Python, Node artifact and workflow regressions without hooks;
-`mise install` supplies Node.js.
+Use `mise run check` for Python, Node artifact and workflow regressions without hooks; `mise install` supplies Node.js.
 Use `mise run check:python` for the Python-only suite; it installs the test dependency group with the frozen lockfile.
+
 For direct execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
 CI runs helper regressions on `ubuntu-24.04` and `macos-latest`;
 these mocked/schema checks do not validate image assembly, KVM/HVF boot or physical hardware.

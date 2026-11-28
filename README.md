@@ -33,10 +33,10 @@ then run helper regressions without building an image or launching a guest:
 ```bash
 mise install
 mise run setup
-mise run check-all
+mise run check
 ```
 
-`check-all` aggregates the existing Python, Node artifact and workflow test suites; it does not run hooks.
+`check` aggregates the existing Python, Node artifact and workflow test suites; it does not run hooks.
 Use `mise run check:python` for Python-only regressions.
 See the [Development Guide](docs/development.md) for aggregate checks, hook setup,
 Java/Jing prerequisites and hook-applied formatting changes.
@@ -69,7 +69,7 @@ Route role-specific additions to the collection instead.
 ```bash
 mise run build [version] [arch]
 mise run test
-mise run check-all
+mise run check
 mise run check:python
 mise run check:artifacts
 mise run check:workflows

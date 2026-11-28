@@ -34,7 +34,7 @@ jobs:
           version: 2026.11.14
           install_args: uv node
       - name: Test host and workflow helpers (no image build or VM)
-        run: mise run check-all
+        run: mise run check
 
 
   prek:

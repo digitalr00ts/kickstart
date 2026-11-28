@@ -146,10 +146,10 @@ VM compatibility evidence does not establish deployment provisioning or physical
 Run checks that do not require a built image or a running guest:
 
 ```bash
-mise run check-all
+mise run check
 ```
 
-`check-all` aggregates the existing Python, Node artifact and workflow suites without running hooks;
+`check` aggregates the existing Python, Node artifact and workflow suites without running hooks;
 run `mise install` and `mise run setup` first to install pinned tools and Python test dependencies.
 Use `mise run check:python` for Python-only regressions with the required Molecule test dependencies,
 even for no-VM schema checks.

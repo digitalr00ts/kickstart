@@ -57,7 +57,7 @@ run         = [
   "uv run --group build --frozen kiwi-ng --profile aarch64 image info --description kiwi",
 ]
 
-[tasks.check-all]
+[tasks.check]
 description = "Run Python, Node artifact and workflow suites sequentially, without hooks or VMs"
 run         = [ { task = "check:python" }, { task = "check:artifacts" }, { task = "check:workflows" } ]
 

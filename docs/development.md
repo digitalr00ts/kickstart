@@ -36,7 +36,7 @@ Full hook runs include KIWI description validation, which requires Java/Jing; CI
 
 1. Create a branch.
 2. Make focused changes and add helper regressions for error paths before using privileged builds or guests.
-3. Run `mise run check-all`, then run hooks and review formatting changes.
+3. Run `mise run check`, then run hooks and review formatting changes.
 4. Build and boot an image when changing image contents, assembly or guest runtime behavior.
 5. Report helper tests, builds and guest boots separately in the pull request;
    VM tests do not validate physical hardware.
@@ -44,11 +44,12 @@ Full hook runs include KIWI description validation, which requires Java/Jing; CI
 ## Local Validation Commands
 
 ```bash
-mise run check-all
+mise run check
 mise run lint
 ```
 
-Run `check-all` to execute Python, Node artifact and workflow suites in sequence, stopping on a failure.
+Run `check` to execute Python, Node artifact and workflow suites in sequence, stopping on a failure.
+Keep `check:kiwi` separate: it requires build dependencies and Java/Jing.
 Run `mise run lint` for `prek run --all-files`, using `.pre-commit-config.yaml`.
 Keep hooks separate from helper regressions: they may initialize isolated environments,
 validate KIWI descriptions and apply formatting fixes; review the diff.
