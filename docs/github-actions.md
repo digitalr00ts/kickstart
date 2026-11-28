@@ -53,6 +53,8 @@ Keep `trunk` as the default branch so GitHub delivers scheduled events.
 Scan the exact trusted triggering commit; do not trigger authenticated scans from pull requests.
 Use only the read-only built-in GitHub token, exposed to the scanner step alone.
 Online audits include checks unavailable in offline mode, such as known vulnerable actions.
+Run `mise exec -- prek run zizmor --all-files` for the offline audit used by normal commits and CI lint.
+Audit the full workflows directory when workflow YAML or `actions.lock` changes, even for lockfile-only commits.
 
 Retain `.github/workflows/actions.lock` to pin direct and transitive action dependencies.
 Run `gh actions-lock` after changing action references or adding workflows;

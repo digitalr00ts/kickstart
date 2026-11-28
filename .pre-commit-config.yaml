@@ -64,10 +64,10 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
       - id: zizmor
         name: Audit GitHub Actions security (zizmor)
-        entry: mise exec -- zizmor --offline
+        entry: mise exec -- zizmor --offline .github/workflows
         language: system
-        files: ^\.github/workflows/.*\.ya?ml$
-        stages: [manual]  # target-stage: pre-commit; checkout credentials and unpinned Fedora container
+        files: ^\.github/workflows/(.*\.ya?ml|actions\.lock)$
+        pass_filenames: false
       - id: tombi
         name: Lint TOML (Tombi)
         entry: mise exec -- tombi lint --offline
@@ -119,5 +119,5 @@ exclude: |
     .*\.iso$|
     \.cline.*|
     openspec/.*|
-    .*\.lock
+    (?!\.github/workflows/actions\.lock$).*\.lock
   )$
