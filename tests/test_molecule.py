@@ -1,7 +1,12 @@
 """Validate Molecule contracts against its installed schema, without booting a VM."""
 
 import json
+import os
+import shlex
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import PropertyMock, patch
@@ -28,16 +33,135 @@ class MoleculeTests(unittest.TestCase):
         self.assertIsInstance(boot_task["timeout"], int)
         self.assertGreater(boot_task["timeout"], 0)
         self.assertLessEqual(boot_task["timeout"], 240)
-        self.assertEqual(boot_task["register"], "boot_status")
-        self.assertFalse(boot_task["changed_when"])
-        self.assertEqual(boot_task["failed_when"], "boot_status.rc not in [0, 1]")
-        assertions = [
-            condition
-            for task in tasks
-            if "ansible.builtin.assert" in task
-            for condition in task["ansible.builtin.assert"]["that"]
-        ]
-        self.assertIn("boot_status.stdout | trim == 'running'", assertions)
+        (assert_task,) = [task for task in tasks if "ansible.builtin.assert" in task and "loop" not in task]
+        for stdout, rc, timeout in [
+            ("running", 0, False),
+            ("degraded", 1, False),
+            ("running", 2, False),
+            ("running", 0, True),
+        ]:
+            with self.subTest(stdout=stdout, rc=rc, timeout=timeout), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                invocation = directory / "invocation"
+                stub = directory / "systemctl"
+                stub.write_text(
+                    "#!/bin/sh\n"
+                    f"printf '%s\\n' \"$*\" > {shlex.quote(str(invocation))}\n"
+                    f"printf '%s\\n' {shlex.quote(stdout)}\n"
+                    + (
+                        f"exec {shlex.quote(sys.executable)} -c 'import time; time.sleep(8)'\n"
+                        if timeout
+                        else f"exit {rc}\n"
+                    )
+                )
+                stub.chmod(0o700)
+                events = directory / "events.jsonl"
+                (directory / "capture.py").write_text(
+                    textwrap.dedent(
+                        f"""\
+                        import json
+                        from ansible.plugins.callback import CallbackBase
+
+                        class CallbackModule(CallbackBase):
+                            CALLBACK_VERSION = 2.0
+                            CALLBACK_TYPE = 'stdout'
+                            CALLBACK_NAME = 'capture'
+
+                            def record(self, result, status):
+                                with open({str(events)!r}, 'a') as stream:
+                                    stream.write(json.dumps(dict(name=result.task_name,
+                                        status=status, result=result._result), default=str) + '\\n')
+
+                            def v2_runner_on_ok(self, result):
+                                self.record(result, 'ok')
+
+                            def v2_runner_on_failed(self, result, ignore_errors=False):
+                                self.record(result, 'failed')
+
+                            def v2_runner_on_skipped(self, result):
+                                self.record(result, 'skipped')
+
+                            def v2_runner_on_unreachable(self, result):
+                                self.record(result, 'unreachable')
+                        """
+                    )
+                )
+                # Execute the original tasks; shorten only the timeout safety case.
+                playbook = directory / "playbook.yml"
+                playbook.write_text(
+                    yaml.safe_dump(
+                        [
+                            {
+                                "hosts": "localhost",
+                                "connection": "local",
+                                "gather_facts": False,
+                                "become": False,
+                                # Only module execution sees the stub-only PATH, not connection setup.
+                                "environment": {"PATH": str(directory)},
+                                "vars": {
+                                    "ansible_python_interpreter": sys.executable,
+                                    "ssh_identity": {"stdout": "admin"},
+                                    "privileged_identity": {"stdout": "root"},
+                                    "failed_services": {"stdout": ""},
+                                    "efi_boot": {"stat": {"exists": True}},
+                                    "root_filesystem": {"stdout": "btrfs"},
+                                    "python_version": {"stdout": "Python 3", "stderr": ""},
+                                    "ansible_facts": {
+                                        "distribution": "Fedora",
+                                        "services": {
+                                            name + ".service": {"state": "running"}
+                                            for name in ("sshd", "NetworkManager", "firewalld")
+                                        },
+                                    },
+                                },
+                                "tasks": [dict(boot_task, timeout=5) if timeout else boot_task, assert_task],
+                            }
+                        ]
+                    )
+                )
+                config = directory / "ansible.cfg"
+                config.write_text("[defaults]\nretry_files_enabled = False\n")
+                result = subprocess.run(  # noqa: S603
+                    [
+                        sys.executable,
+                        "-c",
+                        "from ansible.cli.playbook import main; main()",
+                        "-i",
+                        "localhost,",
+                        str(playbook),
+                    ],
+                    cwd=directory,
+                    env={
+                        **os.environ,
+                        "ANSIBLE_CONFIG": str(config),
+                        "ANSIBLE_CALLBACK_PLUGINS": str(directory),
+                        "ANSIBLE_STDOUT_CALLBACK": "capture",
+                        "ANSIBLE_LOCAL_TEMP": str(directory / "local"),
+                        "ANSIBLE_REMOTE_TEMP": str(directory / "remote"),
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertTrue(events.exists(), repr(result))
+                recorded = [json.loads(line) for line in events.read_text().splitlines()]
+                details = str(recorded) + result.stdout + result.stderr
+                self.assertTrue(invocation.exists(), details)
+                self.assertEqual(invocation.read_text().strip(), "is-system-running --wait")
+                boot_fails = rc == 2 or timeout
+                expected = [(boot_task["name"], "failed" if boot_fails else "ok")]
+                if not boot_fails:
+                    expected.append((assert_task["name"], "ok" if rc == 0 else "failed"))
+                self.assertEqual([(event["name"], event["status"]) for event in recorded], expected, details)
+                self.assertEqual(result.returncode, 0 if rc == 0 and not timeout else 2, details)
+                if timeout:
+                    self.assertIn("Timed out", recorded[0]["result"]["msg"], details)
+                    self.assertEqual(recorded[0]["result"]["timedout"]["period"], 5, details)
+                else:
+                    self.assertEqual(recorded[0]["result"]["rc"], rc, details)
+                    self.assertEqual(recorded[0]["result"]["stdout"], stdout, details)
+                    self.assertFalse(recorded[0]["result"]["changed"], details)
 
     def test_installed_schema_and_default_driver(self):
         for path, config in self.scenarios():
