@@ -31,6 +31,14 @@ permissions:
 env:
   MISE_AUTO_INSTALL: 'false'
 
+# Do not interrupt guest teardown; distinct upstream builds retain separate test groups.
+concurrency:
+  group: >-
+    ${{ format('{0}-{1}-{2}-{3}', github.workflow,
+        github.event.workflow_run.id || inputs.run_id || github.ref,
+        inputs.arch || 'x86_64', inputs.artifact_name || 'auto') }}
+  cancel-in-progress: false
+
 jobs:
   test:
     name: Validate image in QEMU

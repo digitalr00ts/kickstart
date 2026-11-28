@@ -44,6 +44,13 @@ permissions:
 env:
   MISE_AUTO_INSTALL: 'false'
 
+concurrency:
+  group: >-
+    ${{ format('{0}-{1}-{2}-{3}-{4}-{5}', github.workflow, github.event_name,
+        github.ref, inputs.arch || 'x86_64', inputs.version || '44',
+        github.event_name == 'workflow_dispatch' && github.run_id || 'automatic') }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 jobs:
   build:
     name: Build Fedora image

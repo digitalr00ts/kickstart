@@ -74,6 +74,8 @@ Manual dispatch also publishes only when the selected ref is `trunk`;
 pull requests never upload or deploy Pages artifacts.
 Upload only generated `site/` output as the Pages artifact with one-day retention; keep it untracked.
 Grant `pages: write` and `id-token: write` only to the deploy job, after the read-only build succeeds.
+Cancel superseded documentation build jobs for the same pull request or source ref.
+Keep cancellation at build-job scope so it cannot interrupt a running deployment.
 Serialize deployments in the `github-pages` concurrency group without cancelling an active deployment.
 
 Enable the site once under **Settings → Pages → Build and deployment → Source → GitHub Actions**.
@@ -92,6 +94,8 @@ Dispatch **Build** with Fedora version `44` and architecture `x86_64` or `aarch6
 The workflow chooses a native Ubuntu runner
 (`ubuntu-24.04` or `ubuntu-24.04-arm`) and runs KIWI inside a privileged `fedora:44` container.
 Automatic builds default to `x86_64`; there is no cross-build mode.
+Cancel superseded automatic builds only within the same event, source ref, architecture and Fedora version.
+Keep each manual dispatch in its own concurrency group so another dispatch cannot replace it.
 
 Privileged containers share the runner kernel.
 Loop-device allocation and mounts must work on that kernel; hosted-runner compatibility is unverified.
@@ -118,6 +122,13 @@ Optionally provide a successful Build `run_id` and exact `artifact_name` for rep
 Without a run ID, search successful same-repository Build runs for the latest matching unexpired image artifact.
 Reject ambiguous matches and expired or wrong-architecture artifacts.
 Download from the selected run using its run ID, not from the current Test workflow run.
+
+Serialize tests with the same source identity, architecture and artifact request without cancelling an active run;
+allow guest teardown to finish.
+Use the upstream Build run ID for automatic tests or the requested Build run ID for explicit manual selection.
+Keep distinct upstream build runs in separate groups so their pending tests do not replace each other.
+Group manual latest-artifact requests by the selected source ref when no Build run ID is supplied.
+Do not treat concurrency as a durable FIFO queue: newer equivalent requests can replace pending requests.
 
 Extract exactly one image with the workflow's safe archive helper.
 Check that it is standalone QCOW2 without external backing/data files, then run `qemu-img check`.
