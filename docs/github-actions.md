@@ -14,6 +14,9 @@ Workflow definitions are not evidence of a successful end-to-end image build or 
 | `test-image.yml`        | Successful trusted `trunk` push build; manual dispatch | Artifact retrieval, integrity checks and real Molecule VM validation                 |
 | `cleanup-artifacts.yml` | Weekly schedule; manual dispatch                       | Expiry-aware artifact cleanup or preview                                             |
 
+Use `security.yml` for authenticated workflow-security audits on trusted `trunk` pushes,
+weekly schedules and manual dispatch.
+
 ## Source Checks
 
 ```bash
@@ -41,6 +44,24 @@ For direct execution, run `uv run --group test --frozen python -m unittest disco
 CI runs helper regressions on `ubuntu-24.04` and `macos-latest`;
 these mocked/schema checks do not validate image assembly, KVM/HVF boot or physical hardware.
 The pre-commit job runs separately on Linux.
+
+## Workflow Security
+
+Run authenticated zizmor audits through `security.yml` on pushes to `trunk`, weekly on Monday at 04:17 UTC,
+or by manual dispatch from `trunk`.
+Keep `trunk` as the default branch so GitHub delivers scheduled events.
+Scan the exact trusted triggering commit; do not trigger authenticated scans from pull requests.
+Use only the read-only built-in GitHub token, exposed to the scanner step alone.
+Online audits include checks unavailable in offline mode, such as known vulnerable actions.
+
+Retain `.github/workflows/actions.lock` to pin direct and transitive action dependencies.
+Run `gh actions-lock` after changing action references or adding workflows;
+review the generated commit pins before committing the lockfile with the workflow change.
+Do not hand-edit the lockfile or duplicate its pins inline solely to satisfy scanners.
+
+Retain the scoped `dangerous-triggers` exception in `test-image.yml` only
+while its job guard requires a successful same-repository `trunk` push and its token remains read-only.
+Protect `trunk` against untrusted pushes; reevaluate the exception if those trust conditions change.
 
 ## Documentation Publishing
 
