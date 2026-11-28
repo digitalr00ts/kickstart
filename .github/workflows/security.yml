@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   zizmor:
+    name: Audit workflow security
     if: github.ref == 'refs/heads/trunk'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

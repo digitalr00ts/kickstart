@@ -46,6 +46,7 @@ env:
 
 jobs:
   build:
+    name: Build Fedora image
     runs-on: ${{ inputs.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 120
     # Unverified on hosted runners: privileged mode shares the host kernel and

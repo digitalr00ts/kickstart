@@ -38,6 +38,7 @@ jobs:
 
 
   prek:
+    name: Repository lint
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout

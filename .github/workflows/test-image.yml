@@ -33,6 +33,7 @@ env:
 
 jobs:
   test:
+    name: Validate image in QEMU
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&

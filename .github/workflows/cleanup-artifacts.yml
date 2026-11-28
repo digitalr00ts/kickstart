@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   cleanup:
+    name: Clean expired artifacts
     permissions:
       contents: read
       actions: write  # Delete expired artifacts through the Actions API.
