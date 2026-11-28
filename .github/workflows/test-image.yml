@@ -2,7 +2,8 @@
 name: Test Kiwi NG Image
 
 on:
-  workflow_run:
+  # Accept only successful same-repository trunk pushes with a read-only token (job guard below).
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
     workflows: [Build]
     types: [completed]
     branches: [trunk]
@@ -41,8 +42,12 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ${{ inputs.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
     env:
       IMAGE_ARCH: ${{ inputs.arch || 'x86_64' }}
+
 
     steps:
       - name: Checkout repository
@@ -51,10 +56,6 @@ jobs:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
-      - name: Configure VM diagnostic snapshots
-        env:
-          VM_LOG_DIR: ${{ runner.temp }}/vm-test-logs
-        run: printf 'VM_LOG_DIR=%s\n' "$VM_LOG_DIR" >> "$GITHUB_ENV"
 
       - name: Select image from a successful Build run in this repository
         id: artifact
@@ -125,10 +126,14 @@ jobs:
 
       - name: Run Molecule image tests
         id: molecule
+        env:
+          VM_LOG_DIR: ${{ runner.temp }}/vm-test-logs
         run: mise run test
 
       - name: Destroy Molecule resources
         id: cleanup
+        env:
+          VM_LOG_DIR: ${{ runner.temp }}/vm-test-logs
         if: always() && steps.molecule.outcome != 'skipped'
         run: uv run --group test --frozen molecule destroy -s qemu
 
@@ -138,8 +143,8 @@ jobs:
         with:
           name: vm-test-logs-${{ env.IMAGE_ARCH }}-${{ github.run_id }}
           path: |
-            ${{ env.VM_LOG_DIR }}/console.log
-            ${{ env.VM_LOG_DIR }}/supervisor.log
+            ${{ runner.temp }}/vm-test-logs/console.log
+            ${{ runner.temp }}/vm-test-logs/supervisor.log
           retention-days: 7
           if-no-files-found: ignore
 

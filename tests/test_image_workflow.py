@@ -76,12 +76,14 @@ class ImageWorkflowTests(unittest.TestCase):
             self.assertLess(self.steps.index(selector), self.steps.index(download))
 
     def test_cleanup_and_failure_upload_declarations_allow_only_snapshot_logs(self):
-        configuration = next(step for step in self.steps if "VM_LOG_DIR" in step.get("env", {}))
-        self.assertEqual(configuration["env"]["VM_LOG_DIR"], "${{ runner.temp }}/vm-test-logs")
+
+        self.assertEqual(self.job["defaults"]["run"]["shell"], "bash")
+        self.assertFalse(any("VM_LOG_DIR" in step.get("run", "") for step in self.steps))
 
         molecule = next(step for step in self.steps if step.get("id") == "molecule")
-        self.assertLess(self.steps.index(configuration), self.steps.index(molecule))
         cleanup = next(step for step in self.steps if step.get("id") == "cleanup")
+        for step in (molecule, cleanup):
+            self.assertEqual(step["env"]["VM_LOG_DIR"], "${{ runner.temp }}/vm-test-logs")
         self.assertEqual(shlex.split(molecule["run"]), ["mise", "run", "test"])
         cleanup_argv = shlex.split(cleanup["run"])
         self.assertEqual(cleanup_argv[:2], ["uv", "run"])
@@ -97,7 +99,7 @@ class ImageWorkflowTests(unittest.TestCase):
             self.assertEqual(upload["if"], "failure()")
             self.assertEqual(
                 upload["with"]["path"].splitlines(),
-                ["${{ env.VM_LOG_DIR }}/console.log", "${{ env.VM_LOG_DIR }}/supervisor.log"],
+                ["${{ runner.temp }}/vm-test-logs/console.log", "${{ runner.temp }}/vm-test-logs/supervisor.log"],
             )
             self.assertEqual(upload["with"]["if-no-files-found"], "ignore")
             self.assertNotIn("include-hidden-files", upload["with"])
