@@ -43,7 +43,7 @@ class MiseDispatchTests(unittest.TestCase):
                 encoding="utf-8",
             )
             shim.chmod(0o755)
-        # Ignore inherited mise settings and tools, even when launched via `mise run check`.
+        # Ignore inherited mise settings and tools, even when launched via `mise run check:python`.
         self.env = {key: value for key, value in os.environ.items() if not key.startswith("MISE_")}
         global_config = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mise"
         self.env.update(
@@ -144,12 +144,44 @@ class MiseDispatchTests(unittest.TestCase):
                 "test_*.py",
             ],
         ]
+        for task, command in zip(("check:python", "check:artifacts", "check:workflows"), expected, strict=True):
+            with self.subTest(task=task):
+                result, calls = self.dispatch(task)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [command])
         result, calls = self.dispatch("check-all")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls, expected)
         for index, call in enumerate(expected):
             with self.subTest(failing_suite=call):
                 result, calls = self.dispatch("check-all", fail_call=call)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, expected[: index + 1])
+
+    def test_check_kiwi_validates_both_profiles_and_stops_at_each_failure(self):
+        expected = [
+            [
+                "uv",
+                "run",
+                "--group",
+                "build",
+                "--frozen",
+                "kiwi-ng",
+                "--profile",
+                profile,
+                "image",
+                "info",
+                "--description",
+                "kiwi",
+            ]
+            for profile in ("x86_64", "aarch64")
+        ]
+        result, calls = self.dispatch("check:kiwi")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls, expected)
+        for index, call in enumerate(expected):
+            with self.subTest(failing_profile=call):
+                result, calls = self.dispatch("check:kiwi", fail_call=call)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, expected[: index + 1])
 

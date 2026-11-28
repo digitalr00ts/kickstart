@@ -37,7 +37,7 @@ mise run check-all
 ```
 
 `check-all` aggregates the existing Python, Node artifact and workflow test suites; it does not run hooks.
-Keep `mise run check` for Python-only regressions.
+Use `mise run check:python` for Python-only regressions.
 See the [Development Guide](docs/development.md) for aggregate checks, hook setup,
 Java/Jing prerequisites and hook-applied formatting changes.
 
@@ -69,10 +69,11 @@ Route role-specific additions to the collection instead.
 ```bash
 mise run build [version] [arch]
 mise run test
-mise run check
 mise run check-all
-mise run check-artifacts
-mise run check-workflows
+mise run check:python
+mise run check:artifacts
+mise run check:workflows
+mise run check:kiwi
 mise run lint
 mise run doctor
 mise run clean

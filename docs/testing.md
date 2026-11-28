@@ -151,7 +151,7 @@ mise run check-all
 
 `check-all` aggregates the existing Python, Node artifact and workflow suites without running hooks;
 run `mise install` and `mise run setup` first to install pinned tools and Python test dependencies.
-Use `mise run check` for Python-only regressions with the required Molecule test dependencies,
+Use `mise run check:python` for Python-only regressions with the required Molecule test dependencies,
 even for no-VM schema checks.
 See the [Development Guide](development.md) for aggregate checks and hooks.
 For direct execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.

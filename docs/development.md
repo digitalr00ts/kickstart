@@ -54,7 +54,7 @@ Keep hooks separate from helper regressions: they may initialize isolated enviro
 validate KIWI descriptions and apply formatting fixes; review the diff.
 Run mise-managed tool hooks as system hooks through `mise exec` to share `mise.toml`/`mise.lock` pins without duplicate
 hook-local tool installs.
-Run the KIWI system hook through `mise run check-kiwi` to share the `uv.lock`-pinned build dependency group.
+Run the KIWI system hook through `mise run check:kiwi` to share the `uv.lock`-pinned build dependency group.
 This task validates both architecture profiles and may synchronize `.venv`; Java/Jing remains a host prerequisite.
 Run Ansible lint through `mise run lint-ansible` using the frozen uv `lint` dependency group.
 Keep this task check-only by default; pass `--fix` to apply changes.
@@ -104,10 +104,10 @@ Use these tasks for narrower feedback:
 
 | Task                       | Scope                                                    |
 | -------------------------- | -------------------------------------------------------- |
-| `mise run check`           | Python helper regressions in `tests/`                    |
-| `mise run check-artifacts` | Node artifact-cleanup and artifact-selection regressions |
-| `mise run check-workflows` | Python workflow helper regressions                       |
-| `mise run check-kiwi`      | KIWI descriptions for both architecture profiles         |
+| `mise run check:python`    | Python helper regressions in `tests/`                    |
+| `mise run check:artifacts` | Node artifact-cleanup and artifact-selection regressions |
+| `mise run check:workflows` | Python workflow helper regressions                       |
+| `mise run check:kiwi`      | KIWI descriptions for both architecture profiles         |
 | `mise run lint-ansible`    | Repository-wide Ansible lint without fixes               |
 
 For direct Python execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.

@@ -145,7 +145,7 @@ Do not delete a live overlay or its backing image.
 
 ## Helper Checks Fail to Import Molecule
 
-Run `mise run check`, or explicitly use
+Run `mise run check:python`, or explicitly use
 `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
 The stdlib test runner still needs the test dependency group for Molecule schema validation;
 plain `uv run python` can omit it in a fresh environment.

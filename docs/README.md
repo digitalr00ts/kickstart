@@ -27,7 +27,8 @@ mise run check-all
 
 Install [mise](https://mise.jdx.dev/getting-started.html) first; `mise install` supplies the pinned toolchain.
 Use `mise run lint` for hooks.
-`check-all` runs Python, Node artifact and workflow tests, not hooks; `mise run check` remains Python-only.
+`check-all` runs Python, Node artifact and workflow tests, not hooks;
+`mise run check:python` runs Python-only regressions.
 Follow the Development Guide for aggregate and hook details.
 
 1. [Development Guide](development.md)

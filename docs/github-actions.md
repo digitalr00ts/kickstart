@@ -29,7 +29,7 @@ Install mise first; use `mise run lint` for `prek run --all-files`.
 Install system Java/Jing for KIWI description validation.
 Share tool pins from `mise.toml` and `mise.lock` between local checks and CI through `mise exec` system hooks.
 Run the manual Ansible lint hook through `mise run lint-ansible` using the frozen uv lint dependency group.
-Run the KIWI hook through `mise run check-kiwi` using the frozen uv build dependency group.
+Run the KIWI hook through `mise run check:kiwi` using the frozen uv build dependency group.
 See [Development](development.md#local-validation-commands) for manual-stage checks and hook side effects.
 Run lightweight helper regressions with:
 
@@ -39,7 +39,7 @@ mise run check-all
 
 Use `mise run check-all` for Python, Node artifact and workflow regressions without hooks;
 `mise install` supplies Node.js.
-Retain `mise run check` for the Python-only suite; it installs the test dependency group with the frozen lockfile.
+Use `mise run check:python` for the Python-only suite; it installs the test dependency group with the frozen lockfile.
 For direct execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
 CI runs helper regressions on `ubuntu-24.04` and `macos-latest`;
 these mocked/schema checks do not validate image assembly, KVM/HVF boot or physical hardware.

@@ -95,7 +95,7 @@ repos:
         types: [python]
       - id: kiwi
         name: Validate KIWI image descriptions
-        entry: mise run check-kiwi
+        entry: mise run check:kiwi
         language: system
         files: kiwi/.*\.kiwi$
         pass_filenames: false
