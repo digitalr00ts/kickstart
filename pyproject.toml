@@ -13,8 +13,8 @@ classifiers     = [
 [dependency-groups]
 build = [ "kiwi[markup]~=11.1" ]
 docs  = [ "zensical>=0.1.3" ]
-lint  = [ "ansible-lint==26.11.0" ]
-test  = [ "molecule>=26.4" ]
+lint  = [ "ansible-lint~=26.11.1" ]
+test  = [ "molecule~=26.11.1" ]
 
 [tool.ruff]
 extend = ".config/ruff.toml"
