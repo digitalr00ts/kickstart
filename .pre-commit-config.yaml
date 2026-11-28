@@ -101,7 +101,7 @@ repos:
         pass_filenames: false
       - id: ansible-lint
         name: ansible-lint
-        entry: mise run lint-ansible
+        entry: mise run lint:ansible
         language: system
         args: [-v, --force-color]
         pass_filenames: false

@@ -57,10 +57,10 @@ Run mise-managed tool hooks as system hooks through `mise exec` to share `mise.t
 hook-local tool installs.
 Run the KIWI system hook through `mise run check:kiwi` to share the `uv.lock`-pinned build dependency group.
 This task validates both architecture profiles and may synchronize `.venv`; Java/Jing remains a host prerequisite.
-Run Ansible lint through `mise run lint-ansible` using the frozen uv `lint` dependency group.
+Run Ansible lint through `mise run lint:ansible` using the frozen uv `lint` dependency group.
 Keep this task check-only by default; pass `--fix` to apply changes.
 Keep the manual `ansible-lint` hook check-only; it scans the whole repository, even when no files match.
-Run `mise run lint-ansible --fix` explicitly to apply fixes, then review the diff.
+Run `mise run lint:ansible --fix` explicitly to apply fixes, then review the diff.
 Both invocations use the same `uv.lock`-pinned version and may synchronize `.venv`.
 Keep the current stages explicit:
 
@@ -109,7 +109,7 @@ Use these tasks for narrower feedback:
 | `mise run check:artifacts` | Node artifact-cleanup and artifact-selection regressions |
 | `mise run check:workflows` | Python workflow helper regressions                       |
 | `mise run check:kiwi`      | KIWI descriptions for both architecture profiles         |
-| `mise run lint-ansible`    | Repository-wide Ansible lint without fixes               |
+| `mise run lint:ansible`    | Repository-wide Ansible lint without fixes               |
 
 For direct Python execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
 The runner is stdlib `unittest`, but schema checks require Molecule from the test group even without a VM.

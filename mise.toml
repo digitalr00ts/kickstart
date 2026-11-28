@@ -65,7 +65,7 @@ run         = [ { task = "check:python" }, { task = "check:artifacts" }, { task 
 description = "Run active hooks on all tracked files"
 run         = "prek run --all-files"
 
-[tasks.lint-ansible]
+[tasks."lint:ansible"]
 description = "Lint Ansible content without fixes (pass --fix to apply changes)"
 run         = "uv run --group lint --frozen ansible-lint"
 
