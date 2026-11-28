@@ -44,8 +44,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
+      pages: write  # Publish the generated documentation site.
+      id-token: write  # Authenticate the Pages deployment through OIDC.
     concurrency:
       group: github-pages
       cancel-in-progress: false

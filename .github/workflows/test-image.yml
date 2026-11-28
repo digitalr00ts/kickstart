@@ -25,7 +25,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: read  # Select and download image artifacts from a Build workflow run.
 
 # Keep task execution within each job's explicit tool selection.
 env:

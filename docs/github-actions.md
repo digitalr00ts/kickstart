@@ -151,7 +151,9 @@ with fallback retention of 30 days for images and 90 days for metadata.
 Use manual `retention_days` only for an intentional global override from 1 to 365 days;
 leave it empty to preserve normal artifact-specific retention.
 Preview the candidates before disabling dry-run.
-Cleanup requires `actions: write`; artifact retrieval uses `actions: read`.
+Grant `actions: write` only to the cleanup job for artifact deletion;
+keep workflow-level permissions read-only so future jobs do not inherit deletion access.
+Use `actions: read` for artifact retrieval.
 
 ## Caching Tips
 
