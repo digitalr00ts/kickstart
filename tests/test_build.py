@@ -1,7 +1,9 @@
 """Exercise the build command without installing packages or creating VMs."""
 
 import io
+import json
 import os
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -251,28 +253,80 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("<start> <--tty=false> <kiwi-builder>", commands)
 
+    @unittest.skipUnless(shutil.which("tar") and shutil.which("zstd"), "Packaging requires native tar and zstd")
     def test_workflow_package_members_preserve_basenames_and_optional_manifests(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
         (step,) = [step for step in workflow["jobs"]["build"]["steps"] if step.get("id") == "package"]
-        script, separator, _ = step["run"].partition("\ntar -C ")
-        self.assertTrue(separator, "Run the member selection immediately before archive creation")
-        for manifests in ((), ("image with spaces.packages",), ("-first.packages", "second with spaces.packages")):
-            with self.subTest(manifests=manifests), tempfile.TemporaryDirectory() as tmp:
+        tar_version = subprocess.run(
+            ["tar", "--version"],  # noqa: S607 -- Inspect the same native tar used by the workflow step.
+            capture_output=True,
+            timeout=10,
+            check=True,
+        ).stdout
+        cases = [
+            ((image,), manifests)
+            for image in ("image with spaces.qcow2", "-image with spaces.qcow2")
+            for manifests in ((), ("image with spaces.packages",), ("-first.packages", "second with spaces.packages"))
+        ]
+        cases.extend((((), ()), (("first.qcow2", "second.qcow2"), ())))
+        for images, manifests in cases:
+            with self.subTest(images=images, manifests=manifests), tempfile.TemporaryDirectory() as tmp:
+                if len(images) == 1 and b"GNU tar" not in tar_version:
+                    self.skipTest("The unchanged workflow requires GNU tar -I; BSD tar uses -I for an input-file list")
                 directory = Path(tmp) / "output/aarch64"
                 directory.mkdir(parents=True)
-                image = "image with spaces.qcow2"
-                for name in (image, *manifests):
-                    (directory / name).touch()
-                result = subprocess.run(  # noqa: S603 -- Exercise repository shell with disposable package fixtures.
-                    ["bash", "-c", script + '\nprintf "%s\\0" "${members[@]}"\n'],  # noqa: S607 -- Use host Bash.
+                expected = {name: f"contents of {name}\n".encode() for name in (*images, *manifests)}
+                for name, contents in expected.items():
+                    (directory / name).write_bytes(contents)
+                (directory / "intermediate.raw").write_bytes(b"not a deliverable")
+                github_output = Path(tmp) / "github output"
+                github_output.touch()
+                artifact = "fedora-44-aarch64-01234567"
+                result = subprocess.run(  # noqa: S603 -- Execute the complete repository package step in a temporary directory.
+                    ["bash", "-c", step["run"]],  # noqa: S607 -- Use host Bash, tar, zstd and Python without shims.
                     cwd=tmp,
-                    env={**os.environ, "BUILD_ARCH": "aarch64", "FEDORA_VERSION": "44", "GITHUB_SHA": "0123456789"},
+                    env={
+                        **os.environ,
+                        "BUILD_ARCH": "aarch64",
+                        "FEDORA_VERSION": "44",
+                        "GITHUB_SHA": "0123456789abcdef",
+                        "GITHUB_RUN_ID": "12345",
+                        "GITHUB_OUTPUT": str(github_output),
+                    },
                     capture_output=True,
                     timeout=10,
                     check=False,
                 )
+                archives = list(Path(tmp).glob("*.tar.zst"))
+                metadata_path = Path(tmp) / "build-metadata.json"
+                if len(images) != 1:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"Expected one QCOW2 in output/aarch64, found {len(images)}".encode(), result.stderr)
+                    self.assertEqual(archives, [])
+                    self.assertEqual(github_output.read_text(), "")
+                    self.assertFalse(metadata_path.exists())
+                    continue
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout.split(b"\0")[:-1], [name.encode() for name in (image, *manifests)])
+                self.assertEqual([path.name for path in archives], [f"{artifact}.tar.zst"])
+                self.assertEqual(github_output.read_text(), f"artifact={artifact}\n")
+                unpacked = subprocess.run(  # noqa: S603 -- Decompress only the archive just produced by the workflow fixture.
+                    ["zstd", "-dc", str(archives[0])],  # noqa: S607 -- Use native zstd; Python need not support Zstandard.
+                    capture_output=True,
+                    timeout=10,
+                    check=True,
+                )
+                with tarfile.open(fileobj=io.BytesIO(unpacked.stdout)) as archive:
+                    self.assertCountEqual(archive.getnames(), expected)
+                    for member in archive.getmembers():
+                        self.assertTrue(member.isfile(), member.name)
+                        with archive.extractfile(member) as stream:
+                            self.assertEqual(stream.read(), expected[member.name])
+                metadata = json.loads(metadata_path.read_text())
+                self.assertEqual(metadata["image_name"], images[0])
+                self.assertEqual(metadata["image_size_bytes"], len(expected[images[0]]))
+                self.assertEqual(metadata["artifact_name"], artifact)
+                self.assertEqual(metadata["commit_sha"], "0123456789abcdef")
+                self.assertEqual(metadata["workflow_run_id"], "12345")
 
     def test_export_contains_only_deliverables(self):
         with tempfile.TemporaryDirectory() as tmp:

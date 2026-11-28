@@ -156,5 +156,9 @@ even for no-VM schema checks.
 See the [Development Guide](development.md) for aggregate checks and hooks.
 For direct execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
 CI runs these helper regressions on native Linux and macOS hosts; those jobs do not build or boot images.
+Run archive-content cases with GNU tar and zstd on `PATH`; they execute the complete Linux workflow packaging step.
+On macOS with BSD tar, those success cases are skipped;
+missing and ambiguous image cases still run when zstd is available.
+
 Use the [CI and Automation guide](github-actions.md) to retrieve and test a Build artifact.
 Passing helper tests does not establish that a build, KVM/HVF boot or physical deployment works.
