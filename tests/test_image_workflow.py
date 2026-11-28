@@ -19,11 +19,19 @@ class ImageWorkflowTests(unittest.TestCase):
         cls.job = cls.workflow["jobs"]["test"]
         cls.steps = cls.job["steps"]
 
-    def test_only_manual_and_completed_main_build_triggers(self):
+    def test_build_targets_trunk_and_develop(self):
+        build = yaml.load(
+            (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8"),
+            Loader=yaml.BaseLoader,
+        )
+        self.assertEqual(build["on"]["push"]["branches"], ["trunk", "develop"])
+        self.assertEqual(build["on"]["pull_request"]["branches"], ["trunk"])
+
+    def test_only_manual_and_completed_trunk_build_triggers(self):
         self.assertEqual(set(self.workflow["on"]), {"workflow_dispatch", "workflow_run"})
         self.assertEqual(
             self.workflow["on"]["workflow_run"],
-            {"workflows": ["Build"], "types": ["completed"], "branches": ["main"]},
+            {"workflows": ["Build"], "types": ["completed"], "branches": ["trunk"]},
         )
         self.assertNotIn("workflow_call", self.workflow["on"])
         self.assertNotIn("uses", self.job)
@@ -35,7 +43,7 @@ class ImageWorkflowTests(unittest.TestCase):
             "(github.event_name == 'workflow_run' && "
             "github.event.workflow_run.conclusion == 'success' && "
             "github.event.workflow_run.event == 'push' && "
-            "github.event.workflow_run.head_branch == 'main' && "
+            "github.event.workflow_run.head_branch == 'trunk' && "
             "github.event.workflow_run.head_repository.full_name == github.repository)",
         )
 

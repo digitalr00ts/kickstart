@@ -6,13 +6,13 @@ Workflow definitions are not evidence of a successful end-to-end image build or 
 
 ## Workflow Layout
 
-| Workflow                | Trigger                                               | Responsibility                                                                       |
-| ----------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `ci.yaml`               | Push and pull request                                 | Native Linux/macOS no-VM regressions; separate Linux pre-commit hooks through `prek` |
-| `docs.yml`              | Push to `trunk`, pull request; manual dispatch        | Strict documentation build; publish trusted `trunk` builds to GitHub Pages           |
-| `build.yml`             | Selected source changes; manual dispatch              | Native Fedora 44 image build and artifact upload                                     |
-| `test-image.yml`        | Successful trusted `main` push build; manual dispatch | Artifact retrieval, integrity checks and real Molecule VM validation                 |
-| `cleanup-artifacts.yml` | Weekly schedule; manual dispatch                      | Expiry-aware artifact cleanup or preview                                             |
+| Workflow                | Trigger                                                | Responsibility                                                                       |
+| ----------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `ci.yaml`               | Push and pull request                                  | Native Linux/macOS no-VM regressions; separate Linux pre-commit hooks through `prek` |
+| `docs.yml`              | Push to `trunk`, pull request; manual dispatch         | Strict documentation build; publish trusted `trunk` builds to GitHub Pages           |
+| `build.yml`             | Selected source changes; manual dispatch               | Native Fedora 44 image build and artifact upload                                     |
+| `test-image.yml`        | Successful trusted `trunk` push build; manual dispatch | Artifact retrieval, integrity checks and real Molecule VM validation                 |
+| `cleanup-artifacts.yml` | Weekly schedule; manual dispatch                       | Expiry-aware artifact cleanup or preview                                             |
 
 ## Source Checks
 
@@ -64,6 +64,7 @@ See [Documentation Site](development.md#documentation-site) for local preview an
 
 ## Native Image Builds
 
+Build selected source changes on pushes to `trunk` and `develop`, and pull requests targeting `trunk`.
 Dispatch **Build** with Fedora version `44` and architecture `x86_64` or `aarch64`.
 The workflow chooses a native Ubuntu runner
 (`ubuntu-24.04` or `ubuntu-24.04-arm`) and runs KIWI inside a privileged `fedora:44` container.
@@ -81,7 +82,7 @@ Build metadata is uploaded separately with 90-day retention.
 
 ## Artifact Retrieval and VM Validation
 
-Run image tests automatically after a successful **Build** triggered by a same-repository push to `main`.
+Run image tests automatically after a successful **Build** triggered by a same-repository push to `trunk`.
 Exclude pull-request builds, fork builds, unsuccessful builds and other branches.
 Automatic runs test the default `x86_64` artifact from that exact completed build run and check out its source commit.
 This adds a VM-test job per qualifying build; it is a post-build check,

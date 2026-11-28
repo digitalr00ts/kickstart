@@ -3,7 +3,7 @@ name: Build
 
 on:
   push:
-    branches: [main, develop]
+    branches: [trunk, develop]
     paths:
       - kiwi/**
       - scripts/build.sh
@@ -14,7 +14,7 @@ on:
       - mise.lock
       - .github/workflows/build.yml
   pull_request:
-    branches: [main]
+    branches: [trunk]
     paths:
       - kiwi/**
       - scripts/build.sh
