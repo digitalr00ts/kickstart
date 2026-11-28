@@ -64,7 +64,7 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
       - id: zizmor
         name: Audit GitHub Actions security (zizmor)
-        entry: mise exec -- zizmor --offline .github/workflows
+        entry: mise exec -- zizmor --pedantic --offline .github/workflows
         language: system
         files: ^\.github/workflows/(.*\.ya?ml|actions\.lock)$
         pass_filenames: false
