@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Install regression tools
         uses: jdx/mise-action@v5.3.0
         with:
@@ -40,6 +42,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Jing  # RELAX NG validator for KIWI image descriptions
         run: |
           sudo apt-get update
