@@ -77,12 +77,12 @@ mise run check:kiwi
 mise run lint
 mise run doctor
 mise run clean
-mise run lima-create
-mise run lima-cmd [command] [instance]
+mise run lima:create
+mise run lima:cmd [command] [instance]
 ```
 
 Use `mise run lint` for `prek run --all-files`; review hook-applied changes.
-Use `lima-create` and `lima-cmd` only on macOS.
+Use `lima:create` and `lima:cmd` only on macOS.
 See [toolchain setup](docs/development.md#setup) for tool pins and hook environments.
 
 Use `mise run doctor [--scope build|test|all]` for read-only host prerequisite diagnostics (default: `all`).

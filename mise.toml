@@ -85,11 +85,11 @@ run         = "uv run --no-project python scripts/doctor.py"
 description = "Remove default build artifacts (destroy test guests first)"
 run         = "rm -rf output/ build/ .kiwi-* ./*.qcow2"
 
-[tasks.lima-create]
+[tasks."lima:create"]
 description = "Create and start the Fedora builder (macOS only)"
 run         = 'limactl start --tty=false --name "${LIMA_INSTANCE:-kiwi-builder}" lima/kiwi-builder.yaml'
 
-[tasks.lima-cmd]
+[tasks."lima:cmd"]
 description = "Control the Lima builder (macOS only)"
 usage       = '''
 arg "[command]" default="stop"

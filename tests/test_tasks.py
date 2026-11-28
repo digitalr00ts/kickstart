@@ -36,7 +36,7 @@ class MiseDispatchTests(unittest.TestCase):
             "sys.exit(23 if call == json.loads(os.environ.get('FAIL_CALL', 'null')) else 0)\n",
             encoding="utf-8",
         )
-        for name in ("uv", "node", "prek", "bash"):
+        for name in ("uv", "node", "prek", "bash", "limactl"):
             shim = bin_directory / name
             shim.write_text(
                 f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(recorder))} "$0" "$@"\n',
@@ -71,6 +71,7 @@ class MiseDispatchTests(unittest.TestCase):
             }
         )
         self.env.pop("FAIL_CALL", None)
+        self.env.pop("LIMA_INSTANCE", None)
 
     def dispatch(self, task, *args, fail_call=None):
         self.log.unlink(missing_ok=True)
@@ -227,6 +228,39 @@ class MiseDispatchTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, [command])
                 result, calls = self.dispatch(task, fail_call=command)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [command])
+
+    def test_lima_create_preserves_instance_selection_and_propagates_failure(self):
+        for instance in ("kiwi-builder", "builder with spaces"):
+            with self.subTest(instance=instance):
+                if instance != "kiwi-builder":
+                    self.env["LIMA_INSTANCE"] = instance
+                command = ["limactl", "start", "--tty=false", "--name", instance, "lima/kiwi-builder.yaml"]
+                result, calls = self.dispatch("lima:create")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [command])
+                result, calls = self.dispatch("lima:create", fail_call=command)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [command])
+
+    def test_lima_cmd_preserves_defaults_arguments_and_propagates_failure(self):
+        for args, instance_env, expected in (
+            ([], None, ["stop", "kiwi-builder"]),
+            (["start"], None, ["start", "kiwi-builder"]),
+            (["stop"], "builder with spaces", ["stop", "builder with spaces"]),
+            (["start", "explicit builder"], "ignored builder", ["start", "explicit builder"]),
+        ):
+            with self.subTest(args=args, instance_env=instance_env):
+                if instance_env is None:
+                    self.env.pop("LIMA_INSTANCE", None)
+                else:
+                    self.env["LIMA_INSTANCE"] = instance_env
+                command = ["limactl", *expected]
+                result, calls = self.dispatch("lima:cmd", *args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [command])
+                result, calls = self.dispatch("lima:cmd", *args, fail_call=command)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, [command])
 
