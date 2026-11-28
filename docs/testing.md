@@ -161,6 +161,7 @@ On macOS with BSD tar, those success cases are skipped;
 missing and ambiguous image cases still run when zstd is available.
 
 Run boot-state cases through local Ansible with a stub-only module `PATH`; no real systemctl command or guest is used.
-Treat `test_image_security.py` as source-level policy checks, not proof of effective account or SSH state in an image.
+Use `test_image_security.py` to check the declared locked admin password and required image packages.
+These checks do not execute `kiwi/config.sh` or verify effective account or SSH state in a built image.
 Use the [CI and Automation guide](github-actions.md) to retrieve and test a Build artifact.
 Passing helper tests does not establish that a build, KVM/HVF boot or physical deployment works.
