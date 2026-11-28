@@ -32,7 +32,7 @@ jobs:
           version: 2026.11.14
           install_args: uv
       - name: Build documentation (strict)
-        run: mise run docs-build
+        run: mise run docs:build
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/trunk'
         uses: actions/upload-pages-artifact@v5.0.0

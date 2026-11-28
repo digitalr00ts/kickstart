@@ -67,7 +67,7 @@ Protect `trunk` against untrusted pushes; reevaluate the exception if those trus
 
 ## Documentation Publishing
 
-Run `mise run docs-build` to build the Zensical site with frozen docs dependencies and fail on warnings.
+Run `mise run docs:build` to build the Zensical site with frozen docs dependencies and fail on warnings.
 Use `docs.yml` to check pull requests and publish successful builds from `trunk`,
 without building images or launching VMs.
 Manual dispatch also publishes only when the selected ref is `trunk`;

@@ -216,6 +216,20 @@ class MiseDispatchTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls, [command])
 
+    def test_docs_tasks_dispatch_frozen_commands_and_propagate_failure(self):
+        for task, args in (
+            ("docs:build", ["build", "--strict"]),
+            ("docs:serve", ["serve", "--dev-addr", "127.0.0.1:8000"]),
+        ):
+            with self.subTest(task=task):
+                command = ["uv", "run", "--group", "docs", "--frozen", "zensical", *args]
+                result, calls = self.dispatch(task)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [command])
+                result, calls = self.dispatch(task, fail_call=command)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [command])
+
     def test_lint_only_runs_hooks(self):
         result, calls = self.dispatch("lint")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -108,8 +108,8 @@ It does not install tools or launch/start guests; diagnostics are not build or r
 
 ## Documentation
 
-Build the documentation site with `mise run docs-build`,
-or preview at <http://127.0.0.1:8000> with `mise run docs-serve`.
+Build the documentation site with `mise run docs:build`,
+or preview at <http://127.0.0.1:8000> with `mise run docs:serve`.
 See [Documentation Site](docs/development.md#documentation-site) for configuration and dependency details.
 
 - [Docs Start Here](docs/README.md)

@@ -122,11 +122,11 @@ Keep documentation dependencies in the `docs` group, separate from image-build a
 Run from the repository root:
 
 ```bash
-mise run docs-build
-mise run docs-serve
+mise run docs:build
+mise run docs:serve
 ```
 
-Build with the frozen `uv.lock` into ignored `site/`; `docs-build` fails on Zensical warnings.
+Build with the frozen `uv.lock` into ignored `site/`; `docs:build` fails on Zensical warnings.
 Preview at <http://127.0.0.1:8000>; stop the preview with Ctrl+C.
 Both tasks sync the docs dependency group automatically; `mise run setup` remains unchanged.
 Configure site metadata and navigation in `zensical.toml`; retain `docs/README.md` as the homepage.

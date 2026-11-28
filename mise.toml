@@ -69,11 +69,11 @@ run         = "prek run --all-files"
 description = "Lint Ansible content without fixes (pass --fix to apply changes)"
 run         = "uv run --group lint --frozen ansible-lint"
 
-[tasks.docs-build]
+[tasks."docs:build"]
 description = "Build the Zensical documentation site, failing on warnings"
 run         = "uv run --group docs --frozen zensical build --strict"
 
-[tasks.docs-serve]
+[tasks."docs:serve"]
 description = "Preview the Zensical documentation site on loopback"
 run         = "uv run --group docs --frozen zensical serve --dev-addr 127.0.0.1:8000"
 
