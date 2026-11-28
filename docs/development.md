@@ -64,35 +64,45 @@ Run `mise run lint:ansible --fix` explicitly to apply fixes, then review the dif
 Both invocations use the same `uv.lock`-pinned version and may synchronize `.venv`.
 Keep the current stages explicit:
 
-| Source             | Active commit checks                              | Manual checks and promotion condition                                                        |
-| ------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Text and source    | `typos` spelling (check-only)                     | None                                                                                         |
-| Shell              | Shuck lint                                        | `shuck-format`: format existing scripts                                                      |
-| GitHub Actions     | jactionlint; Shuck; offline zizmor security audit | None                                                                                         |
-| TOML               | Tombi lint                                        | `tombi-format`: format existing TOML                                                         |
-| YAML and KIWI YAML | YAML parsing; uv-managed KIWI validation          | `ryl`, `ryl-format`: reconcile document markers, indentation, merge overrides and formatting |
-| Markdown           | Generic whitespace and smartquote hooks           | `rumdl`: reconcile tables and semantic line breaks                                           |
-| Python             | Generic integrity hooks                           | `ruff`, `ruff-format`: resolve strict-rule and formatting debt                               |
-| Ansible            | Shared YAML checks                                | uv-managed `ansible-lint` manual hook                                                        |
-| JavaScript         | Node artifact regression tests                    | No dedicated linter/formatter in this migration                                              |
+| Source             | Active commit hooks                                             | Separate validation                |
+| ------------------ | --------------------------------------------------------------- | ---------------------------------- |
+| Text and source    | Integrity checks; whitespace and smartquote fixes; typos checks | None                               |
+| Shell              | Shuck lint and formatting                                       | None                               |
+| GitHub Actions     | jactionlint; Shuck lint; pedantic offline zizmor security audit | Trusted online security audit      |
+| TOML               | Tombi lint and formatting                                       | None                               |
+| YAML and KIWI YAML | YAML checks; ryl lint and format checks; KIWI validation        | None                               |
+| Markdown           | rumdl lint; shared text hooks                                   | None                               |
+| Python             | Ruff lint with fixes; Ruff formatting                           | `check:python` regressions         |
+| Ansible            | Shared YAML checks                                              | Manual `ansible-lint` hook         |
+| JavaScript         | Shared text hooks; no dedicated JavaScript linter or formatter  | `check:artifacts` Node regressions |
+
+Run fast lint checks and deterministic formatters before committing.
+Expect whitespace, smartquote, Shuck, Tombi and Ruff hooks to modify files;
+ryl formatting and rumdl hooks currently check without fixing.
+Review hook-applied changes, stage the intended files again, then retry the commit.
+Keep image builds, VM boots and other expensive checks outside commit hooks.
+Run the same pinned hooks over all tracked files in CI; reject violations rather than committing automated fixes.
 
 Run the active offline security audit with `mise exec -- prek run zizmor --all-files`.
 Audit all workflows when any workflow YAML or `actions.lock` changes, including lockfile-only commits.
 Keep other generated lockfiles excluded from hooks.
 Use the [trusted online audit](github-actions.md#workflow-security) for network-dependent security checks.
 
-Run a quarantined check with `mise exec -- prek run <hook-id> --all-files --hook-stage manual`.
-Use the hook IDs in the table; for example:
+Run individual active hooks for narrower feedback:
 
 ```bash
-mise exec -- prek run ryl --all-files --hook-stage manual
-mise exec -- prek run rumdl --all-files --hook-stage manual
+mise exec -- prek run ryl --all-files
+mise exec -- prek run rumdl --all-files
 mise exec -- prek run zizmor --all-files
 ```
 
-Run formatting checks without writes during adoption.
-Remove a hook's `stages: [manual]` only after its full tracked-file run passes
-and the resulting policy/formatting changes have been reviewed.
+Run the separate manual Ansible lint hook explicitly:
+
+```bash
+mise exec -- prek run ansible-lint --all-files --hook-stage manual
+```
+
+Keep `ansible-lint` as the only manual hook; `mise run lint` does not run it.
 Configure Ruff through `pyproject.toml` and `.config/ruff.toml`; retain the supplied `.config/ryl.toml`,
 `.config/rumdl.toml` and `.config/tombi.toml` policies.
 Include `*.kiwi` in ryl's YAML globs.
