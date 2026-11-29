@@ -12,24 +12,63 @@ Validate QCOW2 images with QEMU before deployment.
 Use native Linux `x86_64`/`aarch64` or Apple Silicon macOS; cross-architecture builds are rejected.
 On macOS, keep the checkout and test images under your home directory for Lima's shared mount.
 
-## Build and test quickstart
+## Build an image
 
-Run from the repository root.
-On Apple Silicon macOS, install host tools and build and test an image:
+Build Fedora 44 for your host CPU; no version or architecture arguments are needed.
+For a complete walkthrough, follow [Build your first image](docs/building.md#build-your-first-image).
+
+1. Clone this repository and open a terminal in its root directory.
+
+2. Install the tools for your host:
+
+   **Apple Silicon macOS** (requires Homebrew):
+
+   ```bash
+   brew install mise qemu
+   ```
+
+   **Fedora Linux**: install [mise](https://mise.jdx.dev/getting-started.html), then install KIWI system dependencies:
+
+   ```bash
+   sudo dnf install kiwi-systemdeps
+   ```
+
+3. Install pinned tools and check build prerequisites:
+
+   ```bash
+   mise install
+   mise run doctor --scope build
+   ```
+
+   Fix any reported failures before continuing.
+   Doctor does not install missing dependencies or prove a successful build.
+
+4. Build the image:
+
+   ```bash
+   mise run build
+   ```
+
+   Allow `sudo` when prompted.
+   On macOS, this command creates or starts the Fedora Lima builder and exports the image automatically.
+   No manual Lima setup is needed.
+   The wrapper syncs its locked Python build dependencies automatically.
+
+5. Find the `.qcow2` image in `output/aarch64/` on Apple Silicon or ARM Linux, or `output/x86_64/` on x86 Linux.
+   On macOS, the target architecture directory must be empty before a build;
+   move existing artifacts aside before rebuilding.
+
+### Test the built image
+
+Install the [VM test prerequisites](docs/building.md#vm-test-prerequisites), then run from the repository root:
 
 ```bash
-brew install mise qemu
-mise install
 mise run setup
-mise run doctor
-mise run build
+mise run doctor --scope test
 mise run test
 ```
 
-On Fedora Linux, install the [build and test dependencies](docs/building.md#prerequisites),
-then run the commands above starting with `mise install`.
-Doctor checks host prerequisites without installing tools or starting guests;
-it does not prove a successful build or boot.
+Testing boots a disposable overlay; it does not install or deploy the image.
 
 ## No-VM contributor quickstart
 

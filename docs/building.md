@@ -1,6 +1,17 @@
 # Building Images
 
-Build Fedora images with KIWI NG on native Linux or through the Fedora `kiwi-builder` Lima VM on macOS.
+Build a Fedora 44 QCOW2 image for your host CPU with `mise run build`.
+On Linux, KIWI runs natively; on Apple Silicon macOS, the command manages a Fedora Lima builder and exports the image.
+Building produces an image file, not a running test guest or an installed machine.
+
+## Build your first image
+
+Follow these steps in order:
+
+1. [Clone the repository and install your host prerequisites](#prerequisites).
+2. [Run the build command](#build-image); use the defaults for Fedora 44 and your native architecture.
+3. [Find the QCOW2 image](#build-outputs) in host `output/aarch64/` or `output/x86_64/`.
+4. [Install VM test prerequisites](#vm-test-prerequisites) and follow the [Testing Guide](testing.md) before deployment.
 
 ## Prerequisites
 
@@ -12,60 +23,73 @@ retain `.python-version` and `uv.lock` for Python management.
 `uv` manages Python and the Python KIWI package, not host disk, mount or virtualization tools.
 Allow `sudo` for privileged KIWI operations.
 
-On Fedora, install build dependencies:
+Clone the repository under your home directory and enter it before running project commands:
+
+```bash
+git clone https://github.com/digitalr00ts/kickstart.git ~/kickstart
+cd ~/kickstart
+```
+
+Choose the setup below for your host.
+If the repository is already cloned, use that checkout; on macOS it must be under home for Lima's shared mount.
+
+### Fedora Linux
+
+Install build dependencies and pinned tools:
 
 ```bash
 sudo dnf install kiwi-systemdeps
 mise install
-mise run setup
 ```
 
 Let `mise install` provide pinned QEMU binaries on Linux.
-For local VM tests, also install matching EFI firmware, libguestfs and SSH clients.
-For example:
+Install additional [VM test prerequisites](#vm-test-prerequisites) only when you are ready to boot the image.
 
-```bash
-sudo dnf install edk2-ovmf libguestfs-tools-c openssh-clients
-```
+### Apple Silicon macOS
 
-On `aarch64`, use `edk2-aarch64` instead of `edk2-ovmf`.
-Confirm package availability for your Fedora release and enabled repositories; names can vary.
-Enable read/write access to `/dev/kvm` for the testing user, or explicitly request `QEMU_ACCEL=tcg`.
-
-On Apple Silicon macOS, install host tools:
+Install host tools with Homebrew and install the pinned toolchain:
 
 ```bash
 brew install mise qemu
 mise install
-mise run setup
 ```
 
 Let `mise install` install Lima on macOS; keep QEMU and EFI firmware as system prerequisites.
 The mise QEMU package supports Linux only; retain Homebrew QEMU on macOS.
 Keep the checkout and test images under your home directory, which the builder shares writable.
 The build wrapper creates or starts `kiwi-builder` using `lima/kiwi-builder.yaml`.
-KIWI runs inside Fedora, not on the macOS host.
-Existing builders may need the test customization dependency:
+KIWI runs inside Fedora, not on the macOS host; no manual Lima creation or login is required.
+Keep host `output/aarch64/` absent or empty before building; move existing artifacts aside rather than overwrite them.
+
+### Check build prerequisites
+
+Run the read-only host check after completing your host's setup:
 
 ```bash
-mise exec -- limactl shell kiwi-builder sudo dnf install -y libguestfs-tools-c
+mise run doctor --scope build
 ```
 
-Run that command only after the builder exists and is running; replace `kiwi-builder` if using another `LIMA_INSTANCE`.
-New builders install this dependency during provisioning; existing VMs need the explicit update.
-See the [Testing Guide](testing.md) for runtime requirements.
-
-Inspect host prerequisites with `mise run doctor --scope build` before building.
+Fix reported failures, then continue to [Build Image](#build-image).
 Use `--scope test` for test prerequisites or omit `--scope` for the default `all` scope.
 Doctor is read-only: it does not install tools or create, start or launch guests, including the Lima builder.
 A successful diagnostic is not evidence of a successful build or VM boot.
 
 ## Build Image
 
+Run from the repository root to build Fedora 44 for the detected host architecture:
+
 ```bash
 mise run build
 ```
 
+Allow `sudo` when prompted; the wrapper synchronizes locked Python build dependencies automatically.
+On macOS, wait for builder provisioning, image assembly and export to finish.
+On success, the wrapper prints `Artifacts:` followed by the host output directory.
+Find the resulting `.qcow2` there; the build does not boot a test guest.
+
+### Override version or architecture
+
+Use the default command above unless you need explicit arguments.
 Build with explicit version and architecture, choosing only the command that matches the host CPU:
 
 ```bash
@@ -116,6 +140,32 @@ mise run clean
 
 `clean` deletes default `output/`, `build/`, `.kiwi-*` and top-level QCOW2 files;
 it does not clean a custom output root.
+
+## VM test prerequisites
+
+Install these additional prerequisites after building, before running `mise run test`.
+They are not required merely to produce the image file.
+
+On Fedora, install EFI firmware, libguestfs and SSH clients:
+
+```bash
+sudo dnf install edk2-ovmf libguestfs-tools-c openssh-clients
+```
+
+On `aarch64`, use `edk2-aarch64` instead of `edk2-ovmf`.
+Confirm package availability for your Fedora release and enabled repositories; names can vary.
+Enable read/write access to `/dev/kvm` for the testing user, or explicitly request `QEMU_ACCEL=tcg`.
+
+On macOS, keep Homebrew QEMU installed and the Fedora Lima builder running for offline customization.
+New builders install libguestfs during provisioning.
+For an existing running builder that lacks it, run:
+
+```bash
+mise exec -- limactl shell kiwi-builder sudo dnf install -y libguestfs-tools-c
+```
+
+Replace `kiwi-builder` if using another `LIMA_INSTANCE`.
+Continue with the [Testing Guide](testing.md) for firmware detection, setup and VM validation.
 
 ## Environment Overrides
 

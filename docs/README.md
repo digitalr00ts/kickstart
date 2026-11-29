@@ -10,9 +10,10 @@ Distinguish VM validation from deployment: access provisioning, cloud-init and a
 
 Use this path if you need to build, validate, and troubleshoot images.
 
-1. [Building Guide](building.md)
-2. [Testing Guide](testing.md)
-3. [Troubleshooting Guide](troubleshooting.md)
+1. [Build your first image](building.md#build-your-first-image): install host tools, run `mise run build`,
+   and find the QCOW2 output.
+2. [Test the built image](testing.md): boot and verify a disposable overlay.
+3. [Troubleshoot a failure](troubleshooting.md): inspect build or guest failures without deleting live state.
 
 ## Contributors
 
