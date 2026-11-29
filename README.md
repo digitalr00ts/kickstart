@@ -2,7 +2,7 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-Build a minimal Fedora 44 base with KIWI NG: boot, networking and Ansible prerequisites plus a secure baseline.
+Build a minimal Fedora 45 base with KIWI NG: boot, networking and Ansible prerequisites plus a secure baseline.
 Keep applications, machine roles and site-specific configuration in
 [`drts.casc`](https://github.com/drts01/ansible-collection).
 Validate QCOW2 images with QEMU before deployment.
@@ -14,7 +14,7 @@ On macOS, keep the checkout and test images under your home directory for Lima's
 
 ## Build an image
 
-Build Fedora 44 for your host CPU; no version or architecture arguments are needed.
+Build Fedora 45 for your host CPU; no version or architecture arguments are needed.
 For a complete walkthrough, follow [Build your first image](docs/building.md#build-your-first-image).
 
 1. Clone this repository and open a terminal in its root directory.

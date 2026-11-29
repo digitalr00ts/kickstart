@@ -28,9 +28,9 @@ on:
     inputs:
       version:
         description: Fedora version
-        default: '44'
+        default: '45'
         type: choice
-        options: ['44']
+        options: ['45', '44']
       arch:
         description: Native architecture (not a cross-build)
         default: x86_64
@@ -47,7 +47,7 @@ env:
 concurrency:
   group: >-
     ${{ format('{0}-{1}-{2}-{3}-{4}-{5}', github.workflow, github.event_name,
-        github.ref, inputs.arch || 'x86_64', inputs.version || '44',
+        github.ref, inputs.arch || 'x86_64', inputs.version || '45',
         github.event_name == 'workflow_dispatch' && github.run_id || 'automatic') }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
@@ -65,7 +65,7 @@ jobs:
       run:
         shell: bash
     env:
-      FEDORA_VERSION: ${{ inputs.version || '44' }}
+      FEDORA_VERSION: ${{ inputs.version || '45' }}
       BUILD_ARCH: ${{ inputs.arch || 'x86_64' }}
 
     steps:

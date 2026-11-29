@@ -1,6 +1,6 @@
 # Building Images
 
-Build a Fedora 44 QCOW2 image for your host CPU with `mise run build`.
+Build a Fedora 45 QCOW2 image for your host CPU with `mise run build`.
 On Linux, KIWI runs natively; on Apple Silicon macOS, the command manages a Fedora Lima builder and exports the image.
 Building produces an image file, not a running test guest or an installed machine.
 
@@ -9,7 +9,7 @@ Building produces an image file, not a running test guest or an installed machin
 Follow these steps in order:
 
 1. [Clone the repository and install your host prerequisites](#prerequisites).
-2. [Run the build command](#build-image); use the defaults for Fedora 44 and your native architecture.
+2. [Run the build command](#build-image); use the defaults for Fedora 45 and your native architecture.
 3. [Find the QCOW2 image](#build-outputs) in host `output/aarch64/` or `output/x86_64/`.
 4. [Install VM test prerequisites](#vm-test-prerequisites) and follow the [Testing Guide](testing.md) before deployment.
 
@@ -76,7 +76,7 @@ A successful diagnostic is not evidence of a successful build or VM boot.
 
 ## Build Image
 
-Run from the repository root to build Fedora 44 for the detected host architecture:
+Run from the repository root to build Fedora 45 for the detected host architecture:
 
 ```bash
 mise run build
@@ -94,19 +94,19 @@ Build with explicit version and architecture, choosing only the command that mat
 
 ```bash
 # On an x86_64 host:
-mise run build 44 x86_64
+mise run build 45 x86_64
 # On an aarch64/Apple Silicon host:
-mise run build 44 aarch64
+mise run build 45 aarch64
 ```
 
 The wrapper normalizes `amd64` to `x86_64` and `arm64` to `aarch64`, and rejects cross-architecture requests.
-Keep Fedora 44 as the default, or select the supplied Fedora 45 description explicitly:
+Use Fedora 45 by default, or select the supplied Fedora 44 description explicitly:
 
 ```bash
-mise run build 45
+mise run build 44
 ```
 
-Use `OUTPUT_DIR=output/fedora-45 mise run build 45` to keep Fedora 45 artifacts separate from Fedora 44.
+Use `OUTPUT_DIR=output/fedora-44 mise run build 44` to keep Fedora 44 artifacts separate from Fedora 45.
 The wrapper appends the native architecture to that output root.
 Both descriptions use the same minimal package set, EFI/Btrfs layout and shared `kiwi/config.sh` policy.
 Select any other version only after adding a matching image description, not just a version argument.

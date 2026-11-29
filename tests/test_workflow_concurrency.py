@@ -18,7 +18,7 @@ class WorkflowConcurrencyTests(unittest.TestCase):
         self.assertEqual(
             " ".join(concurrency["group"].split()),
             "${{ format('{0}-{1}-{2}-{3}-{4}-{5}', github.workflow, github.event_name, "
-            "github.ref, inputs.arch || 'x86_64', inputs.version || '44', "
+            "github.ref, inputs.arch || 'x86_64', inputs.version || '45', "
             "github.event_name == 'workflow_dispatch' && github.run_id || 'automatic') }}",
         )
         # Unique manual groups also prevent pending dispatches from replacing one another.

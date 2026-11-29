@@ -144,17 +144,27 @@ esac
         self.assertNotIn("sudo <uv>", commands)
         self.assertIn("out with spaces/x86_64>", commands)
 
-    def test_linux_selects_requested_description_and_defaults_to_44(self):
-        for args, version in (((), "44"), (("44",), "44"), (("45",), "45")):
+    def test_linux_selects_requested_description_and_defaults_to_45(self):
+        for args, version in (((), "45"), (("44",), "44"), (("45",), "45")):
             with self.subTest(args=args):
                 result, commands = self.invoke(args=args)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"<--kiwi-file> <fedora-{version}.kiwi>", commands)
 
-    def test_macos_forwards_fedora_45_to_native_builder(self):
-        result, commands = self.invoke(system="Darwin", arch="arm64", args=("45",))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("/scripts/build.sh> <45> <aarch64>", commands)
+    def test_macos_forwards_default_and_explicit_versions_to_native_builder(self):
+        for args, version in (((), "45"), (("44",), "44"), (("45",), "45")):
+            with self.subTest(args=args):
+                result, commands = self.invoke(system="Darwin", arch="arm64", args=args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"/scripts/build.sh> <{version}> <aarch64>", commands)
+
+    def test_workflow_defaults_to_fedora_45_and_keeps_44_selectable(self):
+        workflow = yaml.load((ROOT / ".github/workflows/build.yml").read_text(), Loader=yaml.BaseLoader)
+        version = workflow["on"]["workflow_dispatch"]["inputs"]["version"]
+        self.assertEqual(version["default"], "45")
+        self.assertCountEqual(version["options"], ["44", "45"])
+        self.assertEqual(workflow["jobs"]["build"]["env"]["FEDORA_VERSION"], "${{ inputs.version || '45' }}")
+        self.assertIn("inputs.version || '45'", workflow["concurrency"]["group"])
 
     def test_rejects_cross_architecture_before_sync(self):
         result, commands = self.invoke(args=("44", "aarch64"))

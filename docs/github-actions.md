@@ -10,7 +10,7 @@ Workflow definitions are not evidence of a successful end-to-end image build or 
 | ----------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
 | `ci.yaml`               | Push and pull request                                  | Native Linux/macOS no-VM regressions; separate Linux pre-commit hooks through `prek` |
 | `docs.yml`              | Push to `trunk`, pull request; manual dispatch         | Strict documentation build; publish trusted `trunk` builds to GitHub Pages           |
-| `build.yml`             | Selected source changes; manual dispatch               | Native Fedora 44 image build and artifact upload                                     |
+| `build.yml`             | Selected source changes; manual dispatch               | Native Fedora image build and artifact upload                                        |
 | `test-image.yml`        | Successful trusted `trunk` push build; manual dispatch | Artifact retrieval, integrity checks and real Molecule VM validation                 |
 | `cleanup-artifacts.yml` | Weekly schedule; manual dispatch                       | Expiry-aware artifact cleanup or preview                                             |
 
@@ -93,10 +93,11 @@ See [Documentation Site](development.md#documentation-site) for local preview an
 ## Native Image Builds
 
 Build selected source changes on pushes to `trunk` and `develop`, and pull requests targeting `trunk`.
-Dispatch **Build** with Fedora version `44` and architecture `x86_64` or `aarch64`.
+Dispatch **Build** with Fedora version `45` (default) or `44` and architecture `x86_64` or `aarch64`.
 The workflow chooses a native Ubuntu runner
 (`ubuntu-24.04` or `ubuntu-24.04-arm`) and runs KIWI inside a privileged `fedora:44` container.
-Automatic builds default to `x86_64`; there is no cross-build mode.
+Automatic builds default to Fedora 45 on `x86_64`; there is no cross-build mode.
+Keep the pinned Fedora 44 builder container independent of the selected image release.
 Cancel superseded automatic builds only within the same event, source ref, architecture and Fedora version.
 Keep each manual dispatch in its own concurrency group so another dispatch cannot replace it.
 

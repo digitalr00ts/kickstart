@@ -34,7 +34,7 @@ normalize_arch() {
 main() (
   local root version arch native_arch output_dir lima_instance
   root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-  version=${1:-44}
+  version=${1:-45}
   arch=$(normalize_arch "${2:-$(uname -m)}")
   native_arch=$(normalize_arch "$(uname -m)")
   output_dir=${OUTPUT_DIR:-"$root/output"}
