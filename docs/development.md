@@ -59,7 +59,8 @@ validate KIWI descriptions and apply formatting fixes; review the diff.
 Run mise-managed tool hooks as system hooks through `mise exec` to share `mise.toml`/`mise.lock` pins without duplicate
 hook-local tool installs.
 Run the KIWI system hook through `mise run check:kiwi` to share the `uv.lock`-pinned build dependency group.
-This task validates both architecture profiles and may synchronize `.venv`; Java/Jing remains a host prerequisite.
+This task validates both architecture profiles for Fedora 44 and 45 and may synchronize `.venv`;
+Java/Jing remains a host prerequisite.
 Run Ansible lint through `mise run lint:ansible` using the frozen uv `lint` dependency group.
 Keep this task check-only by default; pass `--fix` to apply changes.
 Keep the manual `ansible-lint` hook check-only; it scans the whole repository, even when no files match.

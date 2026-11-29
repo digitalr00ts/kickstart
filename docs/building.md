@@ -100,8 +100,16 @@ mise run build 44 aarch64
 ```
 
 The wrapper normalizes `amd64` to `x86_64` and `arm64` to `aarch64`, and rejects cross-architecture requests.
-Fedora 44 is the supplied description; another version requires a matching image description,
-not just a version argument.
+Keep Fedora 44 as the default, or select the supplied Fedora 45 description explicitly:
+
+```bash
+mise run build 45
+```
+
+Use `OUTPUT_DIR=output/fedora-45 mise run build 45` to keep Fedora 45 artifacts separate from Fedora 44.
+The wrapper appends the native architecture to that output root.
+Both descriptions use the same minimal package set, EFI/Btrfs layout and shared `kiwi/config.sh` policy.
+Select any other version only after adding a matching image description, not just a version argument.
 
 ## Build Outputs
 
