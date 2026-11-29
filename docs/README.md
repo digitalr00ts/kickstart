@@ -42,6 +42,7 @@ Follow the Development Guide for aggregate and hook details.
 - Build outputs and collection handoff: [Building Guide](building.md#handoff-to-drtscasc)
 - Proposed collection compatibility acceptance criteria
   (not implemented): [Testing Guide](testing.md#proposed-collection-compatibility-stage-not-implemented)
+- Architectural constraints and trade-offs: [Architecture Decisions](decisions/README.md)
 - Local quality checks: [Development Guide](development.md)
 - Non-repairing base validation and runtime evidence: [Testing Guide](testing.md)
 - Read-only host prerequisites: `mise run doctor [--scope build|test|all]`

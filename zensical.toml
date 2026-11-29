@@ -12,4 +12,10 @@ nav              = [
   { "Troubleshooting" = "troubleshooting.md" },
   { "Development" = "development.md" },
   { "CI and Automation" = "github-actions.md" },
+  { "Architecture Decisions" = [
+    { "Overview" = "decisions/README.md" },
+    { "Base Image Boundary" = "decisions/0001-base-image-boundary.md" },
+    { "Native Builds and Lima" = "decisions/0002-native-builds-and-lima.md" },
+    { "Disposable Overlay Validation" = "decisions/0003-disposable-overlay-validation.md" },
+  ] },
 ]
