@@ -150,7 +150,9 @@ mise run check
 ```
 
 `check` aggregates the existing Python, Node artifact and workflow suites without running hooks;
-run `mise install` and `mise run setup` first to install pinned tools and Python test dependencies.
+install pinned tools with `mise install` first.
+For contributor onboarding, follow it with `mise run setup:dev` to sync test dependencies and install Git hooks.
+The Python check tasks also sync their locked test dependencies automatically.
 Use `mise run check:python` for Python-only regressions with the required Molecule test dependencies,
 even for no-VM schema checks.
 See the [Development Guide](development.md) for aggregate checks and hooks.

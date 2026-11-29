@@ -21,7 +21,7 @@ weekly schedules and manual dispatch.
 
 ```bash
 mise install
-mise run setup
+mise run setup:dev
 mise run lint
 ```
 

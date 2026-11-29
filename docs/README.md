@@ -22,11 +22,12 @@ Start without a VM:
 
 ```bash
 mise install
-mise run setup
+mise run setup:dev
 mise run check
 ```
 
 Install [mise](https://mise.jdx.dev/getting-started.html) first; `mise install` supplies the pinned toolchain.
+Use `setup:dev` to install contributor test dependencies and Git hooks, not to prepare an image build.
 Use `mise run lint` for hooks.
 
 `check` runs Python, Node artifact and workflow tests, not hooks; `mise run check:python` runs Python-only regressions.

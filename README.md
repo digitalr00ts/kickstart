@@ -63,11 +63,11 @@ For a complete walkthrough, follow [Build your first image](docs/building.md#bui
 Install the [VM test prerequisites](docs/building.md#vm-test-prerequisites), then run from the repository root:
 
 ```bash
-mise run setup
 mise run doctor --scope test
 mise run test
 ```
 
+The test task syncs its locked Python test dependencies automatically; no contributor setup is required.
 Testing boots a disposable overlay; it does not install or deploy the image.
 
 ## No-VM contributor quickstart
@@ -77,10 +77,11 @@ then run helper regressions without building an image or launching a guest:
 
 ```bash
 mise install
-mise run setup
+mise run setup:dev
 mise run check
 ```
 
+`setup:dev` installs contributor test dependencies and Git hooks; run it after installing the toolchain.
 `check` aggregates the existing Python, Node artifact and workflow test suites; it does not run hooks.
 See the [Development Guide](docs/development.md#local-validation-commands) for individual checks and hooks,
 and [setup](docs/development.md#setup) for toolchain and Java/Jing prerequisites.

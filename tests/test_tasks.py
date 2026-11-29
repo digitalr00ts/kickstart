@@ -195,12 +195,12 @@ class MiseDispatchTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls, [command])
 
-    def test_setup_runs_sync_before_hooks_and_stops_on_sync_failure(self):
+    def test_dev_setup_runs_sync_before_hooks_and_stops_on_sync_failure(self):
         sync = ["uv", "sync", "--group", "test", "--frozen"]
-        result, calls = self.dispatch("setup")
+        result, calls = self.dispatch("setup:dev")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls, [sync, ["prek", "install"]])
-        result, calls = self.dispatch("setup", fail_call=sync)
+        result, calls = self.dispatch("setup:dev", fail_call=sync)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls, [sync])
 

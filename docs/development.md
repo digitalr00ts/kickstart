@@ -11,7 +11,7 @@ Install [mise](https://mise.jdx.dev/getting-started.html), then run from the rep
 
 ```bash
 mise install
-mise run setup
+mise run setup:dev
 ```
 
 Use `mise.toml` for task definitions and tool version declarations; commit `mise.lock` for resolved tool pins.
@@ -19,7 +19,10 @@ Run `mise install` to install the pinned `uv`, `prek`, Node.js, Ruff, `jactionli
 `aqua:owenlamont/ryl`, `aqua:ewhauser/shuck`, `zizmor` and `aqua:crate-ci/typos` tools,
 plus `aqua:takumin/qemu-bin` on Linux and Lima on macOS only.
 Keep Python management in `uv`: `.python-version` selects the interpreter and `uv.lock` locks Python dependencies.
-The setup task runs `uv sync --group test --frozen`, then `prek install`.
+Run `setup:dev` immediately after `mise install` to install contributor test dependencies and Git hooks.
+The task runs `uv sync --group test --frozen`, then `prek install`.
+Build and VM-test tasks sync their own Python dependency groups; neither requires `setup:dev`.
+Replace the former `mise run setup` command with `mise run setup:dev`.
 Tasks do not auto-install missing tools; run `mise install` explicitly before task execution.
 Support Linux `x86_64`/`aarch64` and Apple Silicon macOS with prebuilt tool binaries.
 Intel macOS is outside the current support scope; no Rust toolchain or Cargo fallback is required.
@@ -139,7 +142,7 @@ mise run docs:serve
 
 Build with the frozen `uv.lock` into ignored `site/`; `docs:build` fails on Zensical warnings.
 Preview at <http://127.0.0.1:8000>; stop the preview with Ctrl+C.
-Both tasks sync the docs dependency group automatically; `mise run setup` remains unchanged.
+Both tasks sync the docs dependency group automatically; neither requires `mise run setup:dev`.
 Configure site metadata and navigation in `zensical.toml`; retain `docs/README.md` as the homepage.
 Keep relative links between documentation pages and use GitHub URLs for files outside `docs/`.
 Use the separate [documentation workflow](github-actions.md#documentation-publishing) to check pull requests

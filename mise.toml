@@ -26,8 +26,8 @@ zizmor      = "1.33.1"
 lima        = { version = "2.3.0", os = [ "macos/arm64" ] }
 qemu        = { version = "2026.10.22", os = [ "linux" ] }
 
-[tasks.setup]
-description = "Sync frozen test dependencies and install Git hooks"
+[tasks."setup:dev"]
+description = "Install contributor test dependencies and Git hooks"
 run         = [ "uv sync --group test --frozen", "prek install" ]
 
 [tasks.build]

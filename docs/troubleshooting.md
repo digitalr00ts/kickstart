@@ -11,7 +11,8 @@ Symptom:
 Fix:
 
 - Install [host dependencies](building.md#prerequisites); Python packages do not replace KIWI system dependencies.
-- Run `mise install` for pinned tools and `mise run setup` for frozen Python test dependencies and hook installation.
+- Run `mise install` for pinned tools; build and test tasks sync their own locked Python dependencies.
+- For contributor dependencies and Git hooks, run `mise run setup:dev` after `mise install`.
 - On Fedora, install `kiwi-systemdeps` and the native QEMU, EFI firmware, `libguestfs-tools-c`,
   `openssh-clients` packages.
 - On macOS, run `brew install mise qemu`, then `mise install` for Lima; run `virt-customize` inside the builder,

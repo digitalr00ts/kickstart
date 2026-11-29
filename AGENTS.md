@@ -50,12 +50,14 @@ Run from the repository root:
 
 ```sh
 mise install
-mise run setup
+mise run setup:dev
 mise run check
 mise run lint
 ```
 
-Use `mise run setup` for frozen test dependency sync and `prek install`; use `mise run lint` for `prek run --all-files`.
+Run `mise run setup:dev` after `mise install` for contributor test dependencies and Git hooks.
+Build and test tasks sync their own locked Python dependency groups without contributor setup.
+Use `mise run lint` for `prek run --all-files`.
 Share mise tool pins through system hooks using `mise exec`.
 Run the manual Ansible lint hook through `mise run lint:ansible` using the frozen uv lint dependency group.
 Run KIWI validation through `mise run check:kiwi` using the frozen uv build dependency group.
