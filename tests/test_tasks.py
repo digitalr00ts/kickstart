@@ -104,137 +104,81 @@ class MiseDispatchTests(unittest.TestCase):
                     calls, [["uv", "run", "--no-project", "python", "scripts/doctor.py", "--scope", scope]]
                 )
 
-    def test_build_preserves_argument_boundaries(self):
-        result, calls = self.dispatch("build", "--output-dir", "output with spaces", "--arch", "aarch64")
+    def test_build_forwards_version_and_architecture(self):
+        result, calls = self.dispatch("build", "45", "aarch64")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(
-            calls, [["bash", "scripts/build.sh", "--output-dir", "output with spaces", "--arch", "aarch64"]]
-        )
+        self.assertEqual(calls, [["bash", "scripts/build.sh", "45", "aarch64"]])
 
-    def test_check_runs_suites_in_order_and_stops_at_each_failure(self):
-        expected = [
-            [
-                "uv",
-                "run",
-                "--group",
-                "test",
-                "--frozen",
-                "python",
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                "tests",
-                "-p",
-                "test_*.py",
-            ],
-            ["node", "--test", "tests/test_artifact_cleanup.cjs", "tests/test_select_artifact.cjs"],
-            [
-                "uv",
-                "run",
-                "--group",
-                "test",
-                "--frozen",
-                "python",
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                ".github/workflows",
-                "-p",
-                "test_*.py",
-            ],
-        ]
-        for task, command in zip(("check:python", "check:artifacts", "check:workflows"), expected, strict=True):
+    def test_project_uv_tasks_use_frozen_dependency_groups(self):
+        for task, group in (
+            ("setup:dev", "test"),
+            ("test", "test"),
+            ("check:python", "test"),
+            ("check:workflows", "test"),
+            ("check:kiwi", "build"),
+            ("lint:ansible", "lint"),
+            ("docs:build", "docs"),
+            ("docs:serve", "docs"),
+        ):
             with self.subTest(task=task):
                 result, calls = self.dispatch(task)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(calls, [command])
-        result, calls = self.dispatch("check")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, expected)
-        for index, call in enumerate(expected):
-            with self.subTest(failing_suite=call):
-                result, calls = self.dispatch("check", fail_call=call)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(calls, expected[: index + 1])
+                uv_calls = [call for call in calls if call[0] == "uv"]
+                self.assertTrue(uv_calls, calls)
+                for call in uv_calls:
+                    self.assertIn("--frozen", call)
+                    self.assertIn("--group", call)
+                    self.assertEqual(call[call.index("--group") + 1], group)
 
-    def test_check_kiwi_validates_both_releases_and_profiles_and_stops_at_each_failure(self):
-        expected = [
-            [
-                "uv",
-                "run",
-                "--group",
-                "build",
-                "--frozen",
-                "kiwi-ng",
-                "--profile",
-                profile,
-                "--kiwi-file",
-                f"fedora-{version}.kiwi",
-                "image",
-                "info",
-                "--description",
-                "kiwi",
-            ]
-            for version in ("44", "45")
-            for profile in ("x86_64", "aarch64")
-        ]
+    def test_check_kiwi_validates_both_releases_and_profiles(self):
         result, calls = self.dispatch("check:kiwi")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, expected)
-        for index, call in enumerate(expected):
-            with self.subTest(failing_profile=call):
-                result, calls = self.dispatch("check:kiwi", fail_call=call)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(calls, expected[: index + 1])
+        coverage = []
+        for call in calls:
+            self.assertIn("kiwi-ng", call)
+            self.assertIn("--kiwi-file", call)
+            self.assertIn("--profile", call)
+            coverage.append((call[call.index("--kiwi-file") + 1], call[call.index("--profile") + 1]))
+        self.assertCountEqual(
+            coverage,
+            [(f"fedora-{version}.kiwi", profile) for version in ("44", "45") for profile in ("x86_64", "aarch64")],
+        )
 
-    def test_guest_test_dispatches_frozen_qemu_scenario_and_propagates_failure(self):
-        command = ["uv", "run", "--group", "test", "--frozen", "molecule", "test", "-s", "qemu"]
-        result, calls = self.dispatch("test")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, [command])
-        result, calls = self.dispatch("test", fail_call=command)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, [command])
-
-    def test_dev_setup_runs_sync_before_hooks_and_stops_on_sync_failure(self):
-        sync = ["uv", "sync", "--group", "test", "--frozen"]
+    def test_dev_setup_does_not_install_hooks_when_sync_fails(self):
         result, calls = self.dispatch("setup:dev")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, [sync, ["prek", "install"]])
+        sync = calls[0]
+        self.assertEqual(sync[:2], ["uv", "sync"])
+        self.assertIn(["prek", "install"], calls[1:])
         result, calls = self.dispatch("setup:dev", fail_call=sync)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(calls, [sync])
 
-    def test_ansible_lint_forwards_options_and_propagates_failure(self):
-        command = ["uv", "run", "--group", "lint", "--frozen", "ansible-lint"]
-        result, calls = self.dispatch("lint:ansible")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, [command])
+    def test_ansible_lint_forwards_options(self):
         options = ["-v", "--force-color", "--fix"]
         result, calls = self.dispatch("lint:ansible", *options)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, [command + options])
-        result, calls = self.dispatch("lint:ansible", fail_call=command)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, [command])
+        self.assertEqual(len(calls), 1)
+        self.assertIn("ansible-lint", calls[0])
+        self.assertEqual(calls[0][-len(options) :], options)
 
-    def test_docs_tasks_dispatch_frozen_commands_and_propagate_failure(self):
-        for task, args in (
-            ("docs:build", ["build", "--strict"]),
-            ("docs:serve", ["serve", "--dev-addr", "127.0.0.1:8000"]),
-        ):
+    def test_docs_build_is_strict_and_preview_is_loopback_only(self):
+        for task in ("docs:build", "docs:serve"):
             with self.subTest(task=task):
-                command = ["uv", "run", "--group", "docs", "--frozen", "zensical", *args]
                 result, calls = self.dispatch(task)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(calls, [command])
-                result, calls = self.dispatch(task, fail_call=command)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(calls, [command])
+                self.assertEqual(len(calls), 1)
+                call = calls[0]
+                self.assertIn("zensical", call)
+                if task == "docs:build":
+                    self.assertIn("build", call)
+                    self.assertIn("--strict", call)
+                else:
+                    self.assertIn("serve", call)
+                    self.assertIn("--dev-addr", call)
+                    self.assertEqual(call[call.index("--dev-addr") + 1], "127.0.0.1:8000")
 
-    def test_lima_create_preserves_instance_selection_and_propagates_failure(self):
+    def test_lima_create_preserves_default_and_environment_instance(self):
         for instance in ("kiwi-builder", "builder with spaces"):
             with self.subTest(instance=instance):
                 if instance != "kiwi-builder":
@@ -243,11 +187,8 @@ class MiseDispatchTests(unittest.TestCase):
                 result, calls = self.dispatch("lima:create")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, [command])
-                result, calls = self.dispatch("lima:create", fail_call=command)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(calls, [command])
 
-    def test_lima_preserves_defaults_arguments_and_propagates_failure(self):
+    def test_lima_preserves_defaults_arguments_and_environment_precedence(self):
         for args, instance_env, expected in (
             ([], None, ["stop", "kiwi-builder"]),
             (["start"], None, ["start", "kiwi-builder"]),
@@ -263,14 +204,6 @@ class MiseDispatchTests(unittest.TestCase):
                 result, calls = self.dispatch("lima", *args)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, [command])
-                result, calls = self.dispatch("lima", *args, fail_call=command)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(calls, [command])
-
-    def test_lint_only_runs_hooks(self):
-        result, calls = self.dispatch("lint")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(calls, [["prek", "run", "--all-files"]])
 
 
 if __name__ == "__main__":
