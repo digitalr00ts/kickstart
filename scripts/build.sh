@@ -56,7 +56,7 @@ main() (
       local kiwi
       kiwi=("$UV_PROJECT_ENVIRONMENT/bin/kiwi-ng")
       if [[ ${EUID:-$(id -u)} != 0 ]]; then kiwi=(sudo -- "${kiwi[@]}"); fi
-      "${kiwi[@]}" --type oem --profile "$arch" system build \
+      "${kiwi[@]}" --type oem --profile "$arch" --kiwi-file "fedora-$version.kiwi" system build \
         --description "$root/kiwi" --target-dir "$output_dir/$arch"
       ;;
     Darwin)

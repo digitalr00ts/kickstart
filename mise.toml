@@ -53,8 +53,10 @@ run         = "uv run --group test --frozen python -m unittest discover -s .gith
 [tasks."check:kiwi"]
 description = "Validate KIWI descriptions for x86_64 and aarch64"
 run         = [
-  "uv run --group build --frozen kiwi-ng --profile x86_64 image info --description kiwi",
-  "uv run --group build --frozen kiwi-ng --profile aarch64 image info --description kiwi",
+  "uv run --group build --frozen kiwi-ng --profile x86_64 --kiwi-file fedora-44.kiwi image info --description kiwi",
+  "uv run --group build --frozen kiwi-ng --profile aarch64 --kiwi-file fedora-44.kiwi image info --description kiwi",
+  "uv run --group build --frozen kiwi-ng --profile x86_64 --kiwi-file fedora-45.kiwi image info --description kiwi",
+  "uv run --group build --frozen kiwi-ng --profile aarch64 --kiwi-file fedora-45.kiwi image info --description kiwi",
 ]
 
 [tasks.check]

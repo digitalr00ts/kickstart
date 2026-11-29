@@ -144,6 +144,18 @@ esac
         self.assertNotIn("sudo <uv>", commands)
         self.assertIn("out with spaces/x86_64>", commands)
 
+    def test_linux_selects_requested_description_and_defaults_to_44(self):
+        for args, version in (((), "44"), (("44",), "44"), (("45",), "45")):
+            with self.subTest(args=args):
+                result, commands = self.invoke(args=args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"<--kiwi-file> <fedora-{version}.kiwi>", commands)
+
+    def test_macos_forwards_fedora_45_to_native_builder(self):
+        result, commands = self.invoke(system="Darwin", arch="arm64", args=("45",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("/scripts/build.sh> <45> <aarch64>", commands)
+
     def test_rejects_cross_architecture_before_sync(self):
         result, commands = self.invoke(args=("44", "aarch64"))
         self.assertNotEqual(result.returncode, 0)

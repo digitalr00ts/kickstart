@@ -159,7 +159,7 @@ class MiseDispatchTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(calls, expected[: index + 1])
 
-    def test_check_kiwi_validates_both_profiles_and_stops_at_each_failure(self):
+    def test_check_kiwi_validates_both_releases_and_profiles_and_stops_at_each_failure(self):
         expected = [
             [
                 "uv",
@@ -170,11 +170,14 @@ class MiseDispatchTests(unittest.TestCase):
                 "kiwi-ng",
                 "--profile",
                 profile,
+                "--kiwi-file",
+                f"fedora-{version}.kiwi",
                 "image",
                 "info",
                 "--description",
                 "kiwi",
             ]
+            for version in ("44", "45")
             for profile in ("x86_64", "aarch64")
         ]
         result, calls = self.dispatch("check:kiwi")
