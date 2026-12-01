@@ -122,6 +122,16 @@ The current scenario disables Galaxy dependency installation and checks base rea
 image assertions and effective SSH policy; it does not apply the collection or test its idempotence.
 Deployment access provisioning is also not implemented; no deployment commands are provided here.
 
+Track the SSH forwarding blocker in [drts.casc issue #2](https://github.com/drts01/ansible-collection/issues/2).
+At inspected commit `85cbe997e79a92afde68dc15d4f9d91c4b51685a`,
+`fedora_minimal` compares the requested SSH daemon port with the controller's `ansible_port`;
+this rejects the valid host `2222` to guest `22` mapping.
+Fix the upstream guard to compare the requested daemon port with the guest-side port of the established unprivileged SSH
+connection, retaining fail-closed behavior for missing or invalid connection data.
+Pin a corrected immutable collection revision before implementing the separate compatibility scenario.
+Do not disable the guard, change the guest SSH port or add a host-only `nc` relay to work around this check.
+Keep base validation independent while compatibility remains blocked; an upstream issue is not compatibility evidence.
+
 Require these acceptance criteria before treating a future, separate compatibility stage as implemented:
 
 1. Pin the collection to an immutable revision or exact release version and record the resolved version
