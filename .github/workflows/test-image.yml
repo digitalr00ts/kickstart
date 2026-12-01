@@ -36,12 +36,12 @@ concurrency:
   group: >-
     ${{ format('{0}-{1}-{2}-{3}', github.workflow,
         github.event.workflow_run.id || inputs.run_id || github.ref,
-        inputs.arch || 'x86_64', inputs.artifact_name || 'auto') }}
+        inputs.arch || 'all', inputs.artifact_name || 'auto') }}
   cancel-in-progress: false
 
 jobs:
   test:
-    name: Validate image in QEMU
+    name: Validate image in QEMU (${{ matrix.arch }})
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
@@ -49,13 +49,19 @@ jobs:
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'trunk' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
-    runs-on: ${{ inputs.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' &&
+              format('["{0}"]', inputs.arch) || '["x86_64", "aarch64"]') }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 90
     defaults:
       run:
         shell: bash
     env:
-      IMAGE_ARCH: ${{ inputs.arch || 'x86_64' }}
+      IMAGE_ARCH: ${{ matrix.arch }}
 
 
     steps:

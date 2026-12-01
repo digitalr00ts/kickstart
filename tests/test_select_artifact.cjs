@@ -78,6 +78,31 @@ test('explicit run and exact artifact name are honored without listing runs', as
   assert.deepEqual(f.outputs, { run_id: '1', name: selected.name });
 });
 
+test('each native matrix leg selects its architecture from the exact same Build run', async () => {
+  const artifacts = [image('aaaaaaaa'), image('aaaaaaaa', 'aarch64')];
+  for (const arch of ['x86_64', 'aarch64']) {
+    const f = fixture({
+      env: { REQUESTED_RUN: '1', IMAGE_ARCH: arch },
+      artifacts: { 1: artifacts },
+    });
+    await selectArtifact(f.args);
+    assert.deepEqual(f.visitedPages, []);
+    assert.deepEqual(f.artifactRuns, [1]);
+    assert.deepEqual(f.outputs, { run_id: '1', name: image('aaaaaaaa', arch).name });
+  }
+});
+
+test('missing matrix architecture fails without searching another Build run', async () => {
+  const f = fixture({
+    env: { REQUESTED_RUN: '1', IMAGE_ARCH: 'aarch64' },
+    artifacts: { 1: [image()], 2: [image('aaaaaaaa', 'aarch64')] },
+  });
+  await assert.rejects(selectArtifact(f.args), /No unexpired image artifact/);
+  assert.deepEqual(f.visitedPages, []);
+  assert.deepEqual(f.artifactRuns, [1]);
+  assert.deepEqual(f.outputs, {});
+});
+
 test('rejects ambiguous artifacts rather than choosing the first', async () => {
   const f = fixture({ artifacts: { 2: [image(), image('aaaaaaaa')] } });
   await assert.rejects(selectArtifact(f.args), /Ambiguous/);

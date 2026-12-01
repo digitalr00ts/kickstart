@@ -47,14 +47,20 @@ env:
 concurrency:
   group: >-
     ${{ format('{0}-{1}-{2}-{3}-{4}-{5}', github.workflow, github.event_name,
-        github.ref, inputs.arch || 'x86_64', inputs.version || '45',
+        github.ref, inputs.arch || 'all', inputs.version || '45',
         github.event_name == 'workflow_dispatch' && github.run_id || 'automatic') }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   build:
-    name: Build Fedora image
-    runs-on: ${{ inputs.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    name: Build Fedora image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' &&
+              format('["{0}"]', inputs.arch) || '["x86_64", "aarch64"]') }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     timeout-minutes: 120
     # Unverified on hosted runners: privileged mode shares the host kernel and
     # still requires usable loop devices/mounts. This is not Fedora VM isolation.
@@ -66,7 +72,7 @@ jobs:
         shell: bash
     env:
       FEDORA_VERSION: ${{ inputs.version || '45' }}
-      BUILD_ARCH: ${{ inputs.arch || 'x86_64' }}
+      BUILD_ARCH: ${{ matrix.arch }}
 
     steps:
       - name: Install Fedora build dependencies

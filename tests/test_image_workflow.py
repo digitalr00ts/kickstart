@@ -16,6 +16,10 @@ class ImageWorkflowTests(unittest.TestCase):
             (ROOT / ".github/workflows/test-image.yml").read_text(encoding="utf-8"),
             Loader=yaml.BaseLoader,
         )
+        cls.build = yaml.load(
+            (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8"),
+            Loader=yaml.BaseLoader,
+        )
         cls.job = cls.workflow["jobs"]["test"]
         cls.steps = cls.job["steps"]
 
@@ -26,6 +30,69 @@ class ImageWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(build["on"]["push"]["branches"], ["trunk", "develop"])
         self.assertEqual(build["on"]["pull_request"]["branches"], ["trunk"])
+
+    def test_automatic_matrices_cover_both_architectures_but_dispatch_selects_one(self):
+        for workflow, job_name in ((self.build, "build"), (self.workflow, "test")):
+            with self.subTest(workflow=job_name):
+                job = workflow["jobs"][job_name]
+                self.assertEqual(job["strategy"]["fail-fast"], "false")
+                self.assertEqual(set(job["strategy"]["matrix"]), {"arch"})
+                self.assertEqual(
+                    " ".join(job["strategy"]["matrix"]["arch"].split()),
+                    "${{ fromJSON(github.event_name == 'workflow_dispatch' && "
+                    'format(\'["{0}"]\', inputs.arch) || \'["x86_64", "aarch64"]\') }}',
+                )
+                self.assertEqual(
+                    workflow["on"]["workflow_dispatch"]["inputs"]["arch"],
+                    {
+                        "description": "Native architecture (not a cross-build)"
+                        if job_name == "build"
+                        else "Native architecture of the image",
+                        "default": "x86_64",
+                        "type": "choice",
+                        "options": ["x86_64", "aarch64"],
+                    },
+                )
+                self.assertNotIn("concurrency", job)
+                self.assertIn("${{ matrix.arch }}", job["name"])
+
+    def test_each_matrix_job_uses_native_runner_and_architecture_environment(self):
+        for workflow, job_name, variable in (
+            (self.build, "build", "BUILD_ARCH"),
+            (self.workflow, "test", "IMAGE_ARCH"),
+        ):
+            with self.subTest(workflow=job_name):
+                job = workflow["jobs"][job_name]
+                self.assertEqual(
+                    job["runs-on"],
+                    "${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}",
+                )
+                self.assertEqual(job["env"][variable], "${{ matrix.arch }}")
+                self.assertTrue(
+                    any(f'test "$(uname -m)" = "${variable}"' in step.get("run", "") for step in job["steps"])
+                )
+
+    def test_build_keeps_default_release_and_manual_version_selection(self):
+        self.assertEqual(
+            self.build["on"]["workflow_dispatch"]["inputs"]["version"],
+            {"description": "Fedora version", "default": "45", "type": "choice", "options": ["45", "44"]},
+        )
+        job = self.build["jobs"]["build"]
+        self.assertEqual(job["env"]["FEDORA_VERSION"], "${{ inputs.version || '45' }}")
+        self.assertIn('mise run build "$FEDORA_VERSION" "$BUILD_ARCH"', [step.get("run") for step in job["steps"]])
+        self.assertEqual(self.build["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", job)
+
+    def test_build_artifact_and_metadata_names_are_architecture_isolated(self):
+        steps = self.build["jobs"]["build"]["steps"]
+        package = next(step for step in steps if step.get("id") == "package")
+        self.assertIn('images=("output/$BUILD_ARCH/"*.qcow2)', package["run"])
+        self.assertIn('artifact="fedora-${FEDORA_VERSION}-${BUILD_ARCH}-${GITHUB_SHA:0:8}"', package["run"])
+        uploads = [step["with"] for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
+        self.assertEqual(
+            [upload["name"] for upload in uploads],
+            ["${{ steps.package.outputs.artifact }}", "build-metadata-${{ env.BUILD_ARCH }}-${{ github.sha }}"],
+        )
 
     def test_only_manual_and_completed_trunk_build_triggers(self):
         self.assertEqual(set(self.workflow["on"]), {"workflow_dispatch", "workflow_run"})
@@ -101,6 +168,8 @@ class ImageWorkflowTests(unittest.TestCase):
                 upload["with"]["path"].splitlines(),
                 ["${{ runner.temp }}/vm-test-logs/console.log", "${{ runner.temp }}/vm-test-logs/supervisor.log"],
             )
+            self.assertEqual(upload["with"]["name"], "vm-test-logs-${{ env.IMAGE_ARCH }}-${{ github.run_id }}")
+            self.assertEqual(upload["with"]["retention-days"], "7")
             self.assertEqual(upload["with"]["if-no-files-found"], "ignore")
             self.assertNotIn("include-hidden-files", upload["with"])
 

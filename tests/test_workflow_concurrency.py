@@ -14,11 +14,14 @@ class WorkflowConcurrencyTests(unittest.TestCase):
         return yaml.load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
     def test_automatic_builds_supersede_only_the_same_source_and_target(self) -> None:
-        concurrency = self.workflow("build.yml")["concurrency"]
+        workflow = self.workflow("build.yml")
+        concurrency = workflow["concurrency"]
+        # Workflow scope keeps matrix siblings from superseding one another.
+        self.assertNotIn("concurrency", workflow["jobs"]["build"])
         self.assertEqual(
             " ".join(concurrency["group"].split()),
             "${{ format('{0}-{1}-{2}-{3}-{4}-{5}', github.workflow, github.event_name, "
-            "github.ref, inputs.arch || 'x86_64', inputs.version || '45', "
+            "github.ref, inputs.arch || 'all', inputs.version || '45', "
             "github.event_name == 'workflow_dispatch' && github.run_id || 'automatic') }}",
         )
         # Unique manual groups also prevent pending dispatches from replacing one another.
@@ -47,7 +50,7 @@ class WorkflowConcurrencyTests(unittest.TestCase):
             " ".join(concurrency["group"].split()),
             "${{ format('{0}-{1}-{2}-{3}', github.workflow, "
             "github.event.workflow_run.id || inputs.run_id || github.ref, "
-            "inputs.arch || 'x86_64', inputs.artifact_name || 'auto') }}",
+            "inputs.arch || 'all', inputs.artifact_name || 'auto') }}",
         )
         self.assertNotIn("concurrency", workflow["jobs"]["test"])
 

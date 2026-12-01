@@ -95,10 +95,13 @@ See [Documentation Site](development.md#documentation-site) for local preview an
 Build selected source changes on pushes to `trunk` and `develop`, and pull requests targeting `trunk`.
 Dispatch **Build** with Fedora version `45` (default) or `44` and architecture `x86_64` or `aarch64`.
 The workflow chooses a native Ubuntu runner
-(`ubuntu-24.04` or `ubuntu-24.04-arm`) and runs KIWI inside a privileged `fedora:44` container.
-Automatic builds default to Fedora 45 on `x86_64`; there is no cross-build mode.
+(`ubuntu-26.04` for `x86_64` or `ubuntu-26.04-arm` for `aarch64`)
+and runs KIWI inside a privileged `fedora:44` container.
+Build automatic runs as a native `x86_64`/`aarch64` matrix with Fedora 45;
+keep manual runs limited to the selected architecture and Fedora version.
+Keep both matrix jobs running if either fails; there is no cross-build mode.
 Keep the pinned Fedora 44 builder container independent of the selected image release.
-Cancel superseded automatic builds only within the same event, source ref, architecture and Fedora version.
+Cancel superseded automatic build matrices only within the same event, source ref, architecture set and Fedora version.
 Keep each manual dispatch in its own concurrency group so another dispatch cannot replace it.
 
 Privileged containers share the runner kernel.
@@ -115,8 +118,10 @@ Build metadata is uploaded separately with 90-day retention.
 
 Run image tests automatically after a successful **Build** triggered by a same-repository push to `trunk`.
 Exclude pull-request builds, fork builds, unsuccessful builds and other branches.
-Automatic runs test the default `x86_64` artifact from that exact completed build run and check out its source commit.
-This adds a VM-test job per qualifying build; it is a post-build check,
+Test both `x86_64` and `aarch64` artifacts from that exact completed build run as a native matrix,
+using `ubuntu-26.04` and `ubuntu-26.04-arm` respectively, and check out its source commit.
+Keep both matrix jobs running if either fails; keep manual tests limited to the selected architecture.
+This adds two VM-test jobs per qualifying build; it is a post-build check,
 not a prerequisite for uploading the build artifact.
 Keep token permissions read-only.
 The workflow must exist on the default branch for GitHub to deliver completion events.
@@ -127,7 +132,7 @@ Without a run ID, search successful same-repository Build runs for the latest ma
 Reject ambiguous matches and expired or wrong-architecture artifacts.
 Download from the selected run using its run ID, not from the current Test workflow run.
 
-Serialize tests with the same source identity, architecture and artifact request without cancelling an active run;
+Serialize tests with the same source identity, architecture set and artifact request without cancelling an active run;
 allow guest teardown to finish.
 Use the upstream Build run ID for automatic tests or the requested Build run ID for explicit manual selection.
 Keep distinct upstream build runs in separate groups so their pending tests do not replace each other.
