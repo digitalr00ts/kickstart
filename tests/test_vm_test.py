@@ -116,6 +116,33 @@ class RunnerTests(unittest.TestCase):
                     self.assertNotIn("-daemonize", args)
                     self.assertNotIn("-pidfile", args)
 
+    def test_outbound_networking_requires_explicit_start_option(self):
+        code, variables = self.home / "code.fd", self.home / "vars.fd"
+        code.touch()
+        variables.touch()
+        with (
+            patch.object(vm.shutil, "which", return_value="/bin/qemu"),
+            patch.object(vm, "firmware", return_value=(code, variables)),
+            patch.object(vm.os, "access", return_value=True),
+        ):
+            for allow in (False, True):
+                with self.subTest(allow=allow):
+                    args = vm.qemu_command(self.state, "aarch64", "Linux", allow_network=allow)
+                    network = args[args.index("-netdev") + 1]
+                    self.assertIn(f"restrict={'off' if allow else 'on'}", network)
+                    self.assertIn("hostfwd=tcp:127.0.0.1:2222-:22", network)
+
+    def test_network_flag_is_rejected_for_non_start_actions(self):
+        for action in ("destroy", "_supervise"):
+            with (
+                self.subTest(action=action),
+                patch.object(vm.sys, "argv", ["vm-test.py", action, "--allow-network"]),
+                patch.object(vm.sys, "stderr", io.StringIO()),
+                self.assertRaises(SystemExit) as result,
+            ):
+                vm.main()
+            self.assertEqual(result.exception.code, 2)
+
     def test_kvm_requires_access_and_tcg_is_explicit(self):
         with (
             patch.object(vm.shutil, "which", return_value="/bin/qemu"),
@@ -378,6 +405,7 @@ class RunnerTests(unittest.TestCase):
         self.pointer.write_text(str(self.state))
         data = json.dumps(vm.connection_config(self.state, 3333))
         (self.state / "instance.json").write_text(data)
+        (self.state / "command.json").write_text(json.dumps(["qemu", "-netdev", "user,id=net0,restrict=on"]))
         with (
             patch.object(vm, "rpc"),
             patch.object(vm, "wait_for_ssh") as wait,
@@ -387,6 +415,21 @@ class RunnerTests(unittest.TestCase):
         popen.assert_not_called()
         wait.assert_called_once_with(self.state, 3333)
         self.assertEqual(self.config.read_text(), data)
+
+    def test_reuse_rejects_network_mode_changes_without_deleting_live_state(self):
+        self.pointer.write_text(str(self.state))
+        for current in (False, True):
+            (self.state / "command.json").write_text(
+                json.dumps(["qemu", "-netdev", f"user,id=net0,restrict={'off' if current else 'on'}"])
+            )
+            with (
+                self.subTest(current=current),
+                self.assertRaisesRegex(ValueError, "network mode"),
+                patch.object(vm, "rpc"),
+            ):
+                vm.start(self.pointer, self.config, allow_network=not current)
+            self.assertTrue(self.pointer.exists())
+            self.assertTrue(self.state.exists())
 
     def test_start_failure_before_launch_removes_private_state(self):
         with (

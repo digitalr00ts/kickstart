@@ -114,7 +114,7 @@ def firmware(arch: str, binary: str) -> tuple[Path, Path]:
     raise ValueError("EFI firmware pair not found; set QEMU_EFI_CODE and QEMU_EFI_VARS")
 
 
-def qemu_command(state: Path, arch: str, system: str) -> list[str]:
+def qemu_command(state: Path, arch: str, system: str, *, allow_network: bool = False) -> list[str]:
     """Copy writable EFI variables and build argv for the disposable native guest."""
     binary = shutil.which(f"qemu-system-{arch}")
     if not binary:
@@ -157,7 +157,7 @@ def qemu_command(state: Path, arch: str, system: str) -> list[str]:
         "-device",
         "virtio-blk-pci,drive=disk",
         "-netdev",
-        f"user,id=net0,restrict=on,hostfwd=tcp:127.0.0.1:{ssh_port()}-:22",
+        f"user,id=net0,restrict={'off' if allow_network else 'on'},hostfwd=tcp:127.0.0.1:{ssh_port()}-:22",
         "-device",
         "virtio-net-pci,netdev=net0",
     ]
@@ -359,10 +359,19 @@ def destroy(pointer: Path, config: Path) -> None:
     config.write_text("[]\n")
 
 
-def start(pointer: Path, config: Path) -> None:
+def check_network_mode(state: Path, *, allow_network: bool) -> None:
+    """Reject reuse that would silently change the scenario's networking contract."""
+    command = json.loads((state / "command.json").read_text())
+    network = command[command.index("-netdev") + 1].split(",")
+    if f"restrict={'off' if allow_network else 'on'}" not in network:
+        raise ValueError("Existing guest network mode differs; destroy it before changing network access")
+
+
+def start(pointer: Path, config: Path, *, allow_network: bool = False) -> None:
     """Reuse a ready guest or launch one, retaining state if shutdown is unconfirmed."""
     if pointer.exists():
         state = checked_state(pointer)
+        check_network_mode(state, allow_network=allow_network)
         rpc(state, "status")
         port = json.loads((state / "instance.json").read_text())[0]["port"]
         wait_for_ssh(state, port)
@@ -378,7 +387,7 @@ def start(pointer: Path, config: Path) -> None:
     worker = None
     launch_attempted = False
     try:
-        command = qemu_command(state, arch, system)
+        command = qemu_command(state, arch, system, allow_network=allow_network)
         customize(state, image, system)
         (state / "command.json").write_text(json.dumps(command))
         (state / "instance.json").write_text(json.dumps(connection_config(state, port)))
@@ -428,7 +437,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["start", "destroy", "_supervise"])
     parser.add_argument("state", nargs="?")
+    parser.add_argument("--allow-network", action="store_true", help="Allow outbound traffic for compatibility tests")
     args = parser.parse_args()
+    if args.allow_network and args.action != "start":
+        parser.error("--allow-network is only valid with start")
     os.umask(0o077)
     if args.action == "_supervise":
         supervise(Path(args.state))
@@ -439,7 +451,10 @@ def main() -> None:
     with (ephemeral / "vm.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         pointer = ephemeral / "vm-state"
-        (start if args.action == "start" else destroy)(pointer, config)
+        if args.action == "start":
+            start(pointer, config, allow_network=args.allow_network)
+        else:
+            destroy(pointer, config)
 
 
 if __name__ == "__main__":
