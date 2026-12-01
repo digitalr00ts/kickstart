@@ -38,6 +38,10 @@ run         = "bash scripts/build.sh"
 description = "Test a disposable image with native QEMU"
 run         = "uv run --group test --frozen molecule test -s qemu"
 
+[tasks."test:compat"]
+description = "Test pinned collection compatibility with explicit guest outbound access"
+run         = "uv run --group test --frozen python scripts/test-compat.py"
+
 [tasks."check:python"]
 description = "Run Python regressions without building images or creating VMs"
 run         = "uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'"

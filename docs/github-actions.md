@@ -161,6 +161,26 @@ Logs are not redacted; treat them as diagnostic artifacts subject to repository 
 Artifact integrity alone does not establish guest boot success.
 See [Testing](testing.md) for overlay isolation and logs.
 
+## Local Collection Compatibility
+
+Keep the existing base CI unchanged: no workflow automatically runs `mise run test:compat`.
+Helper/schema regressions can check the compatibility wrapper and scenario without booting a guest;
+they are not runtime compatibility evidence.
+Run the task explicitly against a native image using the
+[collection compatibility contract](testing.md#collection-compatibility).
+Prefer a disposable CI runner without secrets when choosing a host for this opt-in local task:
+its explicit `start --allow-network` permits outbound NAT to host-accessible networks.
+Do not weaken base guest networking or imply that real image build/role convergence has been validated.
+
+Keep compatibility reports separate from base CI outcomes.
+The wrapper persists a sanitized `result.json`
+and only console/supervisor log snapshots in a unique `output/compatibility/<arch>-<random>/` directory;
+`COMPAT_REPORT_DIR` overrides its parent.
+No automatic compatibility upload is configured.
+If sharing results manually, review unredacted logs and upload only the result and those log snapshots,
+never private work, runtime directories, transient keys or disks.
+Follow [retained-work recovery](testing.md#results-and-recovery) before manual teardown after a timeout or interruption.
+
 ## Artifact Cleanup
 
 Run scheduled cleanup weekly on Sunday at 02:00 UTC.

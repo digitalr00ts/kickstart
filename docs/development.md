@@ -129,6 +129,7 @@ Use these tasks for narrower feedback:
 For direct Python execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
 The runner is stdlib `unittest`, but schema checks require Molecule from the test group even without a VM.
 These helper checks do not build or boot an image.
+Compatibility runner mocks and Molecule schema checks likewise do not prove real role convergence.
 
 ## Documentation Site
 
@@ -191,6 +192,15 @@ For explicit Molecule lifecycle commands,
 use `uv run --group test --frozen molecule test -s qemu` and `uv run --group test --frozen molecule destroy -s qemu`.
 See the [Testing Guide](testing.md) for image selection and acceleration.
 
+Run `mise run test:compat` explicitly for pinned collection compatibility on a fresh overlay.
+The wrapper uses the frozen test dependency group, installs private collection pins with `--no-deps`,
+and enables outbound NAT only for this separate scenario; base testing and automatic CI remain unchanged.
+Follow [Collection Compatibility](testing.md#collection-compatibility) for role inputs, security/idempotence gates,
+persistent sanitized reports and retained-work recovery.
+Prefer a disposable runner without secrets: outbound traffic can reach host-accessible networks.
+Report helper/schema checks, real builds, VM boots and role convergence as separate evidence;
+the implemented compatibility workflow has not yet been runtime-validated.
+
 ## Code Areas
 
 - `kiwi/`: image descriptions and in-image configuration script
@@ -205,5 +215,5 @@ See the [Testing Guide](testing.md) for image selection and acceleration.
 - keep docs aligned with executable commands
 - avoid committing generated artifacts under `output/`
 - keep base verification non-repairing and collection compatibility separate;
-  use the [proposed collection acceptance criteria](testing.md#proposed-collection-compatibility-stage-not-implemented)
+  use the [collection compatibility contract](testing.md#collection-compatibility)
 - review optional KIWI `*.packages` manifests when changing image packages; justify growth against the base purpose

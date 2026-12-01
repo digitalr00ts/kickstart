@@ -70,6 +70,13 @@ mise run test
 The test task syncs its locked Python test dependencies automatically; no contributor setup is required.
 Testing boots a disposable overlay; it does not install or deploy the image.
 
+Run `mise run test:compat` separately to test pinned `drts.casc.fedora_minimal` compatibility.
+Read the [compatibility contract](docs/testing.md#collection-compatibility) first:
+this opt-in task enables outbound NAT, which can reach host-accessible networks.
+Prefer a disposable runner without secrets; base testing and automatic CI remain unchanged.
+Find persistent sanitized results under `output/compatibility/<arch>-<random>/`.
+Only helper/schema evidence is available so far; implementation does not establish a real build, boot or role converge.
+
 ## No-VM contributor quickstart
 
 Install [mise](https://mise.jdx.dev/getting-started.html),
@@ -95,7 +102,7 @@ and [setup](docs/development.md#setup) for toolchain and Java/Jing prerequisites
 | Image assembly, QCOW2 export and non-repairing base verification             | This repository                                             |
 | Applications, machine roles and site-specific configuration                  | [`drts.casc`](https://github.com/drts01/ansible-collection) |
 | Deployment identity and access provisioning                                  | Operator-owned prerequisite; not implemented here           |
-| Collection compatibility validation                                          | Proposed separate stage; not implemented here               |
+| Collection compatibility validation                                          | Separate opt-in `mise run test:compat` task                 |
 
 ## Outputs and limitations
 

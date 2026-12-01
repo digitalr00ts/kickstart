@@ -113,6 +113,7 @@ class MiseDispatchTests(unittest.TestCase):
         for task, group in (
             ("setup:dev", "test"),
             ("test", "test"),
+            ("test:compat", "test"),
             ("check:python", "test"),
             ("check:workflows", "test"),
             ("check:kiwi", "build"),
@@ -129,6 +130,14 @@ class MiseDispatchTests(unittest.TestCase):
                     self.assertIn("--frozen", call)
                     self.assertIn("--group", call)
                     self.assertEqual(call[call.index("--group") + 1], group)
+
+    def test_compatibility_is_explicit_and_separate_from_base_tests(self):
+        result, calls = self.dispatch("test:compat")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls, [["uv", "run", "--group", "test", "--frozen", "python", "scripts/test-compat.py"]])
+        result, calls = self.dispatch("test")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls, [["uv", "run", "--group", "test", "--frozen", "molecule", "test", "-s", "qemu"]])
 
     def test_check_kiwi_validates_both_releases_and_profiles(self):
         result, calls = self.dispatch("check:kiwi")

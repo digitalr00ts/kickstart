@@ -42,8 +42,7 @@ Follow the Development Guide for aggregate and hook details.
 - Base ownership and contributor/operator quickstarts:
   [Project README](https://github.com/digitalr00ts/kickstart/blob/trunk/README.md)
 - Build outputs and collection handoff: [Building Guide](building.md#handoff-to-drtscasc)
-- Proposed collection compatibility acceptance criteria
-  (not implemented): [Testing Guide](testing.md#proposed-collection-compatibility-stage-not-implemented)
+- Opt-in pinned collection compatibility and recovery: [Testing Guide](testing.md#collection-compatibility)
 - Architectural constraints and trade-offs: [Architecture Decisions](decisions/README.md)
 - Local quality checks: [Development Guide](development.md)
 - Non-repairing base validation and runtime evidence: [Testing Guide](testing.md)

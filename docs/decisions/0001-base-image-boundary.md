@@ -50,8 +50,8 @@ Arrange deployment access separately before applying collection customization;
 a successful VM test does not make the shipped image accessible.
 
 Keep collection compatibility separate from non-repairing base verification.
-Collection integration and deployment provisioning remain unimplemented here;
-this ADR does not approve a particular future provisioner.
+Use the separate opt-in collection compatibility task; deployment provisioning remains unimplemented here.
+This ADR does not approve a particular future provisioner.
 Physical installation also remains outside the implemented workflow.
 
 ## Evidence
@@ -61,4 +61,4 @@ Consult the implementation and operational contracts:
 - [Project ownership rules](https://github.com/digitalr00ts/kickstart/blob/trunk/AGENTS.md#ownership)
 - [Base account and SSH policy](https://github.com/digitalr00ts/kickstart/blob/trunk/kiwi/config.sh)
 - [Collection handoff contract](../building.md#handoff-to-drtscasc)
-- [Proposed collection compatibility criteria](../testing.md#proposed-collection-compatibility-stage-not-implemented)
+- [Collection compatibility contract](../testing.md#collection-compatibility)

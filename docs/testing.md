@@ -41,7 +41,7 @@ What it does:
   and `pubkeyauthentication yes` in each effective configuration.
 - Stop the owned guest, then remove the overlay and temporary credentials.
 
-Select `-s qemu` for explicit lifecycle commands; it is the only runnable scenario.
+Select `-s qemu` for explicit base lifecycle commands; use the separate wrapper below for collection compatibility.
 Keep shared playbooks under `molecule/default/`; that directory no longer defines a default scenario.
 Bound the completed-boot check to 240 seconds; a guest that remains activating fails verification.
 Gather only distribution facts through setup; gather packages and services separately.
@@ -114,51 +114,112 @@ Do not upload the private state directory, overlays or keys.
 Log snapshots are not redacted; review their contents
 before sharing outside the repository's normal artifact access boundary.
 
-## Proposed Collection Compatibility Stage (Not Implemented)
+## Collection Compatibility
 
-Keep base image validation independent of application
-and machine-role customization in [`drts.casc`](https://github.com/drts01/ansible-collection).
-The current scenario disables Galaxy dependency installation and checks base readiness,
-image assertions and effective SSH policy; it does not apply the collection or test its idempotence.
-Deployment access provisioning is also not implemented; no deployment commands are provided here.
+Run the implemented, opt-in local task against a built native QCOW2 image:
 
-Track the SSH forwarding blocker in [drts.casc issue #2](https://github.com/drts01/ansible-collection/issues/2).
-At inspected commit `85cbe997e79a92afde68dc15d4f9d91c4b51685a`,
-`fedora_minimal` compares the requested SSH daemon port with the controller's `ansible_port`;
-this rejects the valid host `2222` to guest `22` mapping.
-Fix the upstream guard to compare the requested daemon port with the guest-side port of the established unprivileged SSH
-connection, retaining fail-closed behavior for missing or invalid connection data.
-Pin a corrected immutable collection revision before implementing the separate compatibility scenario.
-Do not disable the guard, change the guest SSH port or add a host-only `nc` relay to work around this check.
-Keep base validation independent while compatibility remains blocked; an upstream issue is not compatibility evidence.
+```bash
+mise run test:compat
+```
 
-Require these acceptance criteria before treating a future, separate compatibility stage as implemented:
+Use `scripts/test-compat.py` through this task, not a bare `molecule test -s compat`:
+the wrapper installs isolated pins, creates private work, records results and gates cleanup.
+Use the same host prerequisites, native architecture, `IMAGE_PATH`, firmware and acceleration overrides as base tests.
+Keep `mise run test` independent: the `qemu` scenario remains non-repairing and does not apply the collection.
+No automatic CI compatibility stage is added.
 
-1. Pin the collection to an immutable revision or exact release version and record the resolved version
-   and dependencies with the base artifact identity, Fedora release and native architecture.
-   Do not test a floating branch as a release gate.
-2. Create a fresh disposable overlay from the unchanged base artifact for every compatibility run.
-   Inject only transient test identity and test-only privilege policy;
-   keep deployment credentials and site secrets outside published artifacts.
-3. Run non-repairing base verification before any collection converge.
-   Fail immediately on missing base prerequisites;
-   never let collection tasks install or repair them to hide an invalid base.
-4. Converge an explicitly selected collection role set with documented test inputs, verify the intended result,
-   then converge again and require zero unexpected changes as the idempotence gate.
-   Report compatibility separately from base validation;
-   a collection failure must not be reported as a successful base-plus-collection result.
-5. Verify effective SSH policy before and after collection converge, including connection-specific `Match` behavior:
-   disable password and keyboard-interactive authentication and root login;
-   retain public-key authentication and working unprivileged key access with the intended sudo policy.
-   Inspect effective daemon configuration, not only drop-in text.
-6. Confirm the source artifact remains unchanged.
-   Stop the guest with supervisor-confirmed shutdown before cleanup;
-   retain private state if shutdown cannot be confirmed.
-   Never publish, export or deploy the customized test overlay, its transient keys or test-only sudo policy.
+### Pins and role inputs
 
-Keep application, machine-role and site-specific assertions with the collection compatibility stage,
-not base verification.
+Install [`drts.casc`](https://github.com/drts01/ansible-collection) at immutable commit
+`5592311a54ea7c7782db8a258f1e53b3edeae73c` (manifest version `1.0.0`), `ansible.posix` `2.2.2` and `ansible.utils`
+`6.1.1`.
+The wrapper installs with `ansible-galaxy collection install --no-deps` into private work,
+disables system collection scanning and validates the resolved versions and manifest identities.
+Keep Galaxy dependency installation disabled in Molecule; do not substitute a floating branch or ambient collections.
+
+Apply only `drts.casc.fedora_minimal` with these explicit inputs:
+
+| Input                                         | Value                                                  |
+| --------------------------------------------- | ------------------------------------------------------ |
+| `fedora_minimal_packages_install`             | `[]` (no additional packages beyond the role baseline) |
+| `fedora_minimal_ssh_port`                     | `22`                                                   |
+| `fedora_minimal_ssh_permit_root_login`        | `false`                                                |
+| `fedora_minimal_ssh_password_authentication`  | `false`                                                |
+| `fedora_minimal_ssh_allowed_groups`           | `[]`                                                   |
+| `fedora_minimal_services_enabled`             | `[chronyd, rsyslog]`                                   |
+| `fedora_minimal_security_aide_init`           | `true`                                                 |
+| `fedora_minimal_security_apply_kernel_sysctl` | `true`                                                 |
+
+Retain loopback host-port forwarding to guest port `22` and the collection's fail-closed SSH guard.
+Do not disable the guard, change the guest SSH port or add an `nc` relay.
+
+### Network and verification contract
+
+The compatibility create playbook explicitly invokes runtime `start --allow-network` for outbound QEMU user-mode NAT.
+Allow host collection downloads and guest package-repository access.
+Outbound access can reach host-accessible networks; prefer a disposable CI runner and provide no secrets.
+This is a local opt-in recommendation, not an automatic CI workflow change.
+Keep SSH forwarding bound to `127.0.0.1`; do not weaken the base scenario's restricted networking.
+
+Require the following sequence and acceptance gates:
+
+1. Create a fresh disposable overlay backed by the unchanged source image.
+   Inject only transient test identity and test-only sudo; keep deployment credentials outside published artifacts.
+2. Run shared non-repairing base verification before any role converge.
+   Fail on missing base prerequisites; never let collection tasks repair an invalid base.
+3. Converge only the selected role, snapshot the initialized active AIDE database SHA256,
+   then converge again through Molecule idempotence and require zero changes.
+4. Reset the cached connection and rerun shared base verification after converge.
+   Check locked passwords and connection-specific effective SSH policy for admin and root, including `Match` behavior:
+   password and keyboard-interactive authentication and root login disabled, public-key authentication retained.
+5. Require fresh independent, non-multiplexed admin SSH with test-only sudo and an actual SFTP file transfer.
+   Assert role packages, enabled/running chronyd and rsyslog, live core-dump sysctl policy, persisted hardening,
+   protected ownership/modes and private host-key permissions.
+   Require the active AIDE database checksum to match the pre-idempotence snapshot.
+6. Stop the guest with supervisor-confirmed shutdown before removing private state.
+   Rehash the complete source image in the wrapper's finalization path, including failures;
+   require unchanged SHA256 and successful cleanup as well as base, role and test success for an overall pass.
+
+Keep collection-specific assertions separate from base verification.
+The task and helper/schema regressions are implemented; a real image build,
+VM boot and role convergence have not yet been validated for this compatibility workflow.
+Report those runtime results separately when available.
 VM compatibility evidence does not establish deployment provisioning or physical-hardware support.
+
+### Results and recovery
+
+Find persistent results in a unique `output/compatibility/<arch>-<random>/result.json`.
+Set `COMPAT_REPORT_DIR` to override the parent directory, not the per-run directory.
+The sanitized JSON records separate base validation, compatibility, test, cleanup,
+source-unchanged and overall statuses, source image identity and before/after SHA256,
+collection commit/resolved versions, Fedora release and native architecture.
+Unavailable evidence remains failed or unset;
+a collection failure cannot become a successful base-plus-collection result.
+Only `console.log` and `supervisor.log` snapshots belong in the report's `logs/` directory.
+Logs are not redacted; review them before sharing.
+Never upload private work, runtime state, transient keys or disks, and never publish or deploy a test overlay.
+
+Keep private controller work in `~/.molecule-compat-*`, outside operating-system temporary directories.
+On unconfirmed cleanup, read the retained private work path printed by the wrapper.
+On timeout or interruption, the wrapper cannot confirm that detached Molecule/Ansible workers stopped:
+it skips automatic teardown, fails cleanup and retains private work and the Molecule pointer.
+First inspect and stop any remaining owned Molecule/Ansible operations;
+ensure no customization is still accessing the disk before attempting destruction.
+Do not delete runtime state or the pointer while a guest or worker may remain alive.
+
+After confirming worker shutdown, restore the printed work path and the report path in your shell,
+then request supervisor-confirmed destruction from the repository root:
+
+```bash
+export MOLECULE_EPHEMERAL_DIRECTORY="<work>/molecule"
+export COMPAT_COLLECTIONS_PATH="<work>/collections"
+export VM_LOG_DIR="<report>/logs"
+uv run --group test --frozen molecule destroy -s compat
+```
+
+Replace `<work>` and `<report>` with the retained private work and persistent report directories for that run.
+If destruction cannot confirm guest shutdown, retain all private state and the pointer;
+follow the [recovery guide](troubleshooting.md) rather than deleting a potentially live disk.
 
 ## Helper Regression Tests
 

@@ -148,6 +148,9 @@ mise run clean
 
 `clean` deletes default `output/`, `build/`, `.kiwi-*` and top-level QCOW2 files;
 it does not clean a custom output root.
+Preserve compatibility reports under `output/compatibility/` before running it.
+Recover any retained compatibility work using the [separate recovery procedure](testing.md#results-and-recovery)
+before deleting backing images; destroying `qemu` does not destroy `compat`.
 
 ## VM test prerequisites
 
@@ -201,9 +204,10 @@ Treat the handoff as a contract, not an implemented deployment workflow:
 2. Arrange deployment identity, public-key access and intended privilege policy through a separately controlled process.
    This repository does not implement that provisioning; test-overlay access is not deployment access.
 3. Apply collection-owned customization only after access is available.
-   Collection integration is not implemented here; use the
-   [proposed compatibility acceptance criteria](testing.md#proposed-collection-compatibility-stage-not-implemented) when
-   adding a separate compatibility stage.
+   Run `mise run test:compat` separately for the implemented, pinned `fedora_minimal` compatibility scenario;
+   follow the [collection compatibility contract](testing.md#collection-compatibility) for explicit outbound NAT,
+   private dependency installation, acceptance gates, reports and recovery.
+   This disposable-overlay test does not implement deployment provisioning or establish runtime convergence evidence.
 
 Do not publish or deploy test overlays.
 Publish only the original base artifact, without transient keys or test-only sudo.
