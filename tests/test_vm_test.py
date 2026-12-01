@@ -4,7 +4,9 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -148,12 +150,77 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("--no-network", custom)
         self.assertIn("--selinux-relabel", custom)
         self.assertIn("0:0:/etc/sudoers.d/99-molecule", custom)
-        self.assertIn("0:0:/etc/ssh/sshd_config.d/00-molecule.conf", custom)
+        self.assertNotIn("/etc/ssh/", " ".join(custom))
         self.assertLess(custom.index("--run-command"), custom.index("--ssh-inject"))
         self.assertIn("admin:file:", custom[custom.index("--ssh-inject") + 1])
-        self.assertIn("passwd -l admin", custom[custom.index("--run-command") + 1])
+        check = custom[custom.index("--run-command") + 1]
+        self.assertIn("python3 -c", check)
+        self.assertNotIn("passwd -l", check)
+        self.assertNotIn("rm -f", check)
+        self.assertEqual(
+            shlex.split(check),
+            [
+                "python3",
+                "-c",
+                (vm.ROOT / "molecule/default/verify-security.py").read_text(),
+                "--offline",
+                "&&",
+                "install",
+                "-d",
+                "-m",
+                "0755",
+                "/etc/sudoers.d",
+            ],
+        )
+        self.assertEqual(custom.count("--upload"), 1)
         self.assertEqual((self.state / "sudoers").read_text(), "admin ALL=(ALL) NOPASSWD: ALL\n")
-        self.assertIn("PasswordAuthentication no", (self.state / "sshd.conf").read_text())
+        self.assertFalse((self.state / "sshd.conf").exists())
+        self.assertEqual(image.read_bytes(), b"source unchanged")
+
+    def test_offline_shell_delivers_checker_and_gates_install(self):
+        # Mock image tools; execute only the generated shell against unprivileged shims.
+        with patch.object(vm, "run") as run:
+            vm.customize(self.state, self.home / "source.qcow2", "Linux")
+        custom = run.call_args.args[0]
+        command = custom[custom.index("--run-command") + 1]
+        source = (vm.ROOT / "molecule/default/verify-security.py").read_text()
+        for status in (0, 17):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                for name, exit_code in (("python3", status), ("install", 0)):
+                    shim = directory / name
+                    shim.write_text(
+                        f"#!{sys.executable}\n"
+                        "import json, sys\n"
+                        "from pathlib import Path\n"
+                        f"Path({str(directory / (name + '.json'))!r}).write_text(json.dumps(sys.argv[1:]))\n"
+                        f"sys.exit({exit_code})\n"
+                    )
+                    shim.chmod(0o700)
+                result = subprocess.run(  # noqa: S603 -- Run generated shell with stub-only PATH, never libguestfs.
+                    ["/bin/sh", "-c", command],
+                    env={"PATH": str(directory)},
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(json.loads((directory / "python3.json").read_text()), ["-c", source, "--offline"])
+                install = directory / "install.json"
+                if status:
+                    self.assertFalse(install.exists())
+                else:
+                    self.assertEqual(json.loads(install.read_text()), ["-d", "-m", "0755", "/etc/sudoers.d"])
+
+    def test_mocked_customization_failure_propagates_and_leaves_source_fixture_unchanged(self):
+        image = self.home / "source.qcow2"
+        image.write_bytes(b"source unchanged")
+        with (
+            patch.object(vm, "run", side_effect=[None, None, subprocess.CalledProcessError(1, "virt-customize")]),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            vm.customize(self.state, image, "Linux")
         self.assertEqual(image.read_bytes(), b"source unchanged")
 
     def test_macos_customizes_in_existing_builder_and_requires_shared_image(self):

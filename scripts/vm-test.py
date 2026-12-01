@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import platform
+import shlex
 import shutil
 import signal
 import socket
@@ -167,10 +168,7 @@ def customize(state: Path, image: Path, system: str) -> None:
     run(["qemu-img", "create", "-f", "qcow2", "-F", "qcow2", "-b", image, state / "disk.qcow2"])
     run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", state / "id_ed25519"])
     (state / "sudoers").write_text("admin ALL=(ALL) NOPASSWD: ALL\n")
-    # Replace build-time authentication only in the disposable overlay, offline.
-    (state / "sshd.conf").write_text(
-        "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nPubkeyAuthentication yes\n"
-    )
+    security_check = (ROOT / "molecule/default/verify-security.py").read_text()
     args = [
         "virt-customize",
         "--format",
@@ -179,11 +177,7 @@ def customize(state: Path, image: Path, system: str) -> None:
         str(state / "disk.qcow2"),
         "--no-network",
         "--run-command",
-        (
-            "passwd -l admin && "
-            "rm -f /root/.ssh/authorized_keys /home/admin/.ssh/authorized_keys && "
-            "install -d -m 0755 /etc/sudoers.d /etc/ssh/sshd_config.d"
-        ),
+        (f"python3 -c {shlex.quote(security_check)} --offline && install -d -m 0755 /etc/sudoers.d"),
         "--ssh-inject",
         f"admin:file:{state / 'id_ed25519.pub'}",
         "--upload",
@@ -192,10 +186,6 @@ def customize(state: Path, image: Path, system: str) -> None:
         "0440:/etc/sudoers.d/99-molecule",
         "--chown",
         "0:0:/etc/sudoers.d/99-molecule",
-        "--upload",
-        f"{state / 'sshd.conf'}:/etc/ssh/sshd_config.d/00-molecule.conf",
-        "--chown",
-        "0:0:/etc/ssh/sshd_config.d/00-molecule.conf",
         "--selinux-relabel",
     ]
     if system == "Darwin":

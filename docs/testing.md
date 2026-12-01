@@ -27,9 +27,18 @@ What it does:
 
 - Select exactly one `output/<nativearch>/*.qcow2`, or use an absolute `IMAGE_PATH`.
 - Create a private temporary `~/.molecule-vm-*` directory and a QCOW2 overlay backed by the source image.
-- Inject a transient `admin` SSH key and test-only passwordless sudo into the overlay using offline `virt-customize`.
+- Check locked root/admin passwords and absence of standard authorized-key files in all local account homes offline;
+  fail before injecting access if either check fails, without printing password fields or key contents.
+- Inject only a transient `admin` SSH key
+  and test-only passwordless sudo into the overlay using offline `virt-customize`; do not lock accounts,
+  delete baked keys or inject SSH policy to repair the base.
 - Boot native QEMU with EFI, then wait for SSH and sudo readiness on loopback.
 - Check EFI boot, Fedora, Btrfs root, required packages, running services and absence of failed services.
+- Recheck root/admin password locks without disclosing shadow fields; require `sshd -t` to pass.
+- Check `sshd -T -C` for both admin and root using the guest-visible SSH peer/local addresses and local port,
+  including forward-confirmed reverse DNS when `UseDNS` is enabled; require `passwordauthentication no`,
+  `kbdinteractiveauthentication no`, `permitrootlogin no`
+  and `pubkeyauthentication yes` in each effective configuration.
 - Stop the owned guest, then remove the overlay and temporary credentials.
 
 Select `-s qemu` for explicit lifecycle commands; it is the only runnable scenario.
@@ -109,8 +118,8 @@ before sharing outside the repository's normal artifact access boundary.
 
 Keep base image validation independent of application
 and machine-role customization in [`drts.casc`](https://github.com/drts01/ansible-collection).
-The current scenario disables Galaxy dependency installation and only checks base readiness and image assertions;
-it does not apply the collection, test its idempotence or verify effective SSH policy.
+The current scenario disables Galaxy dependency installation and checks base readiness,
+image assertions and effective SSH policy; it does not apply the collection or test its idempotence.
 Deployment access provisioning is also not implemented; no deployment commands are provided here.
 
 Require these acceptance criteria before treating a future, separate compatibility stage as implemented:
@@ -163,7 +172,12 @@ On macOS with BSD tar, those success cases are skipped;
 missing and ambiguous image cases still run when zstd is available.
 
 Run boot-state cases through local Ansible with a stub-only module `PATH`; no real systemctl command or guest is used.
-Use `test_image_security.py` to check the declared locked admin password and required image packages.
-These checks do not execute `kiwi/config.sh` or verify effective account or SSH state in a built image.
+Use `test_image_security.py` to check the declared locked admin password,
+required image packages and the shared offline/runtime security checker with synthetic shadow entries,
+temporary key files and mocked SSH settings.
+Use `test_vm_test.py` to check pre-injection ordering and absence of security repairs;
+use `test_molecule.py` to check non-repairing verification wiring.
+These helper checks do not execute `kiwi/config.sh` or prove effective account or SSH state in a built image;
+run the image validation scenario for that evidence.
 Use the [CI and Automation guide](github-actions.md) to retrieve and test a Build artifact.
 Passing helper tests does not establish that a build, KVM/HVF boot or physical deployment works.

@@ -10,6 +10,27 @@
   register: privileged_identity
   changed_when: false
 
+- name: Read guest-visible SSH connection without privilege escalation
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - import os; print(os.environ['SSH_CONNECTION'])
+  become: false
+  register: guest_ssh_connection
+  changed_when: false
+
+- name: Verify locked accounts and contextual effective SSH policy without repair
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - "{{ lookup('ansible.builtin.file', playbook_dir ~ '/verify-security.py') }}"
+      - '{{ guest_ssh_connection.stdout | trim }}'
+  timeout: 180
+  changed_when: false
+  no_log: true
+
 - name: Verify completed system boot
   # Check global boot completion without changing service state.
   ansible.builtin.command: systemctl is-system-running --wait  # noqa: command-instead-of-module

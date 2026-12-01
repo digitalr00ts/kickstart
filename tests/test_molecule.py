@@ -163,6 +163,81 @@ class MoleculeTests(unittest.TestCase):
                     self.assertEqual(recorded[0]["result"]["stdout"], stdout, details)
                     self.assertFalse(recorded[0]["result"]["changed"], details)
 
+    def test_security_tasks_fail_on_missing_connection_or_checker_failure(self):
+        tasks = yaml.safe_load((DEFAULT / "verify-common.yml").read_text())
+        security_tasks = [
+            task
+            for task in tasks
+            if task.get("register") == "guest_ssh_connection"
+            or "verify-security.py" in str(task.get("ansible.builtin.command", ""))
+        ]
+        self.assertEqual(len(security_tasks), 2)
+        for connection in (None, "10.0.2.2 45678 10.0.2.15 22"):
+            with self.subTest(connection=connection), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                receipt = directory / "checker.json"
+                # Exercise the original task wiring, but never run the privileged guest checker locally.
+                (directory / "verify-security.py").write_text(
+                    "import json, sys\n"
+                    "from pathlib import Path\n"
+                    f"Path({str(receipt)!r}).write_text(json.dumps(sys.argv[1:]))\n"
+                    "sys.exit(17)\n"
+                )
+                (directory / "python3").symlink_to(sys.executable)
+                environment = {"PATH": str(directory)}
+                if connection is not None:
+                    environment["SSH_CONNECTION"] = connection
+                playbook = directory / "playbook.yml"
+                playbook.write_text(
+                    yaml.safe_dump(
+                        [
+                            {
+                                "hosts": "localhost",
+                                "connection": "local",
+                                "gather_facts": False,
+                                "become": False,
+                                "environment": environment,
+                                "vars": {"ansible_python_interpreter": sys.executable},
+                                "tasks": security_tasks,
+                            }
+                        ]
+                    )
+                )
+                config = directory / "ansible.cfg"
+                config.write_text("[defaults]\nretry_files_enabled = False\n")
+                env = {key: value for key, value in os.environ.items() if key != "SSH_CONNECTION"}
+                result = subprocess.run(  # noqa: S603 -- Local Ansible with temporary checker and no become.
+                    [
+                        sys.executable,
+                        "-c",
+                        "from ansible.cli.playbook import main; main()",
+                        "-i",
+                        "localhost,",
+                        str(playbook),
+                    ],
+                    cwd=directory,
+                    env={
+                        **env,
+                        "ANSIBLE_CONFIG": str(config),
+                        "ANSIBLE_STDOUT_CALLBACK": "default",
+                        "ANSIBLE_LOCAL_TEMP": str(directory / "local"),
+                        "ANSIBLE_REMOTE_TEMP": str(directory / "remote"),
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                details = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 2, details)
+                self.assertIn("failed=1", details)
+                if connection is None:
+                    self.assertFalse(receipt.exists(), details)
+                    self.assertIn("SSH_CONNECTION", details)
+                else:
+                    self.assertTrue(receipt.exists(), details)
+                    self.assertEqual(json.loads(receipt.read_text()), [connection])
+
     def test_installed_schema_and_default_driver(self):
         for path, config in self.scenarios():
             with self.subTest(scenario=path.parent.name):
@@ -260,6 +335,16 @@ class MoleculeTests(unittest.TestCase):
             document = yaml.safe_load((DEFAULT / filename).read_text())
             if filename == "verify-common.yml":
                 tasks = document
+                (capture,) = [task for task in tasks if task.get("register") == "guest_ssh_connection"]
+                (checker,) = [
+                    task for task in tasks if "verify-security.py" in str(task.get("ansible.builtin.command", ""))
+                ]
+                self.assertLess(tasks.index(capture), tasks.index(checker))
+                self.assertEqual(
+                    checker["ansible.builtin.command"]["argv"][-1], "{{ guest_ssh_connection.stdout | trim }}"
+                )
+                for required in (capture, checker):
+                    self.assertFalse({"when", "ignore_errors", "failed_when"} & required.keys())
             else:
                 tasks = []
                 for play in document:
@@ -273,7 +358,24 @@ class MoleculeTests(unittest.TestCase):
                     self.assertEqual(len(modules), 1)
                     self.assertTrue(modules <= allowed_modules, modules)
                     if "ansible.builtin.command" in task:
-                        self.assertIn(task["ansible.builtin.command"], allowed_commands)
+                        command = task["ansible.builtin.command"]
+                        if isinstance(command, dict):
+                            argv = command["argv"]
+                            self.assertEqual(argv[:2], ["python3", "-c"])
+                            if task.get("register") == "guest_ssh_connection":
+                                self.assertEqual(argv[2:], ["import os; print(os.environ['SSH_CONNECTION'])"])
+                                self.assertFalse(task["become"])
+                            else:
+                                self.assertEqual(
+                                    argv[2:],
+                                    [
+                                        "{{ lookup('ansible.builtin.file', playbook_dir ~ '/verify-security.py') }}",
+                                        "{{ guest_ssh_connection.stdout | trim }}",
+                                    ],
+                                )
+                                self.assertTrue(task["no_log"])
+                        else:
+                            self.assertIn(command, allowed_commands)
                         self.assertFalse(task["changed_when"])
                     if "ansible.builtin.include_tasks" in task:
                         self.assertEqual(task["ansible.builtin.include_tasks"], "verify-common.yml")
