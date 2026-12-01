@@ -1,0 +1,24 @@
+---
+- name: Verify unchanged base before collection customization
+  ansible.builtin.import_playbook: ../default/verify.yml
+
+- name: Record successful base validation
+  hosts: molecule
+  gather_facts: false
+  tasks:
+    - name: Gather native guest architecture
+      ansible.builtin.setup:
+        gather_subset:
+          - '!all'
+          - '!min'
+          - architecture
+
+    - name: Write private controller base evidence only after verification
+      ansible.builtin.copy:
+        dest: "{{ lookup('env', 'COMPAT_BASE_REPORT') }}"
+        content: >-
+          {{ {'base_validation': 'passed', 'fedora_release': ansible_facts.distribution_version,
+              'architecture': ansible_facts.architecture} | to_json }}
+        mode: '0600'
+      delegate_to: localhost
+      become: false

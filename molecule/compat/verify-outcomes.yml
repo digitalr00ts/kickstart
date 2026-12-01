@@ -1,0 +1,185 @@
+---
+- name: Assert role packages are installed
+  ansible.builtin.assert:
+    that: item in ansible_facts.packages
+  loop:
+    - openssh-server
+    - chrony
+    - rsyslog
+    - sudo
+    - aide
+    - procps-ng
+
+- name: Assert role services are enabled and running
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services.get(item, {}).get('state', '') == 'running'
+      - ansible_facts.services.get(item, {}).get('status', '') == 'enabled'
+  loop:
+    - chronyd.service
+    - rsyslog.service
+
+- name: Require disposable loopback inventory for independent access checks
+  ansible.builtin.assert:
+    that:
+      - ansible_host == '127.0.0.1'
+      - ansible_user == 'admin'
+      - ansible_port | int >= 1024
+      - ansible_port | int <= 65535
+      - ansible_private_key_file | length > 0
+
+- name: Check fresh independent unprivileged SSH and sudo access
+  ansible.builtin.command:
+    argv:
+      - ssh
+      - -F
+      - /dev/null
+      - -o
+      - ControlMaster=no
+      - -o
+      - ControlPath=none
+      - -o
+      - BatchMode=yes
+      - -o
+      - IdentitiesOnly=yes
+      - -o
+      - StrictHostKeyChecking=no
+      - -o
+      - UserKnownHostsFile=/dev/null
+      - -o
+      - ConnectTimeout=15
+      - -i
+      - '{{ ansible_private_key_file }}'
+      - -p
+      - '{{ ansible_port | string }}'
+      - admin@127.0.0.1
+      - test "$(id -un)" = admin && sudo -n id -un
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  timeout: 60
+  register: independent_ssh
+
+- name: Assert fresh sudo identity
+  ansible.builtin.assert:
+    that: independent_ssh.stdout | trim == 'root'
+
+- name: Fetch real file using independent SFTP connection
+  ansible.builtin.command:
+    argv:
+      - sftp
+      - -F
+      - /dev/null
+      - -o
+      - ControlMaster=no
+      - -o
+      - ControlPath=none
+      - -o
+      - BatchMode=yes
+      - -o
+      - IdentitiesOnly=yes
+      - -o
+      - StrictHostKeyChecking=no
+      - -o
+      - UserKnownHostsFile=/dev/null
+      - -o
+      - ConnectTimeout=15
+      - -i
+      - '{{ ansible_private_key_file }}'
+      - -P
+      - '{{ ansible_port | string }}'
+      - -b
+      - '-'
+      - admin@127.0.0.1
+    stdin: get /etc/os-release /dev/null
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  timeout: 60
+
+- name: Read live core dump policy
+  ansible.builtin.command: sysctl -n kernel.core_pattern
+  register: core_pattern
+  changed_when: false
+
+- name: Assert live core dumps are disabled
+  ansible.builtin.assert:
+    that: core_pattern.stdout | trim == '|/bin/false'
+
+- name: Read persisted hardening configuration
+  ansible.builtin.slurp:
+    src: '{{ item }}'
+  loop:
+    - /etc/sysctl.conf
+    - /etc/sudoers
+    - /etc/security/limits.conf
+    - /etc/profile
+    - /etc/bashrc
+  register: hardening_files
+
+- name: Assert persisted hardening settings
+  ansible.builtin.assert:
+    that:
+      - (hardening_files.results[0].content | b64decode) is regex('(?m)^kernel\.core_pattern\s*=\s*\|/bin/false\s*$')
+      - (hardening_files.results[1].content | b64decode) is regex('(?m)^Defaults\s+use_pty\s*$')
+      - (hardening_files.results[1].content | b64decode) is regex('(?m)^Defaults\s+env_reset\s*$')
+      - (hardening_files.results[1].content | b64decode) is regex('(?m)^Defaults\s+timestamp_timeout=15\s*$')
+      - (hardening_files.results[2].content | b64decode) is regex('(?m)^\*\s+hard\s+core\s+0\s*$')
+      - (hardening_files.results[3].content | b64decode) is regex('(?m)^umask 0027\s*$')
+      - (hardening_files.results[4].content | b64decode) is regex('(?m)^umask 0027\s*$')
+
+- name: Inspect protected paths
+  ansible.builtin.stat:
+    path: '{{ item.path }}'
+    get_checksum: false
+  loop:
+    - {path: /etc/ssh, mode: '0755'}
+    - {path: /etc/shadow, mode: '0000'}
+    - {path: /etc/sudoers, mode: '0440'}
+  register: protected_paths
+
+- name: Assert protected ownership and permissions
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.uid == 0
+      - item.stat.gid == 0
+      - item.stat.mode == item.item.mode
+  loop: '{{ protected_paths.results }}'
+  loop_control:
+    label: '{{ item.item.path }}'
+
+- name: Find private SSH host keys
+  ansible.builtin.find:
+    paths: /etc/ssh
+    patterns: ssh_host_*_key
+    file_type: file
+    recurse: false
+  register: private_hostkeys
+
+- name: Require private host keys
+  ansible.builtin.assert:
+    that: private_hostkeys.matched > 0
+
+- name: Assert private host key ownership and permissions
+  ansible.builtin.assert:
+    that:
+      - item.uid == 0
+      - item.gid == 0
+      - item.mode == '0600'
+  loop: '{{ private_hostkeys.files }}'
+  loop_control:
+    label: '{{ item.path }}'
+
+- name: Checksum active AIDE database after second converge
+  ansible.builtin.stat:
+    path: /var/lib/aide/aide.db.gz
+    checksum_algorithm: sha256
+  register: aide_after
+
+- name: Assert second converge preserves active AIDE baseline
+  ansible.builtin.assert:
+    that:
+      - aide_after.stat.isreg | default(false)
+      - aide_after.stat.size | default(0) > 0
+      - aide_after.stat.checksum == lookup('ansible.builtin.file', lookup('env', 'COMPAT_AIDE_BASELINE')) | trim

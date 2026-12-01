@@ -1,0 +1,35 @@
+---
+- name: Discard cached SSH connection after collection converge
+  hosts: molecule
+  gather_facts: false
+  tasks:
+    - name: Reset connection before checking fresh access
+      ansible.builtin.meta: reset_connection
+
+- name: Recheck shared base contracts including contextual admin and root SSH policy
+  ansible.builtin.import_playbook: ../default/verify.yml
+
+- name: Verify collection compatibility without repair
+  hosts: molecule
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check collection outcomes
+      ansible.builtin.include_tasks: verify-outcomes.yml
+
+    - name: Gather native guest architecture
+      ansible.builtin.setup:
+        gather_subset:
+          - '!all'
+          - '!min'
+          - architecture
+
+    - name: Write private controller compatibility evidence only after all assertions
+      ansible.builtin.copy:
+        dest: "{{ lookup('env', 'COMPAT_GUEST_REPORT') }}"
+        content: >-
+          {{ {'verification': 'passed', 'fedora_release': ansible_facts.distribution_version,
+              'architecture': ansible_facts.architecture} | to_json }}
+        mode: '0600'
+      delegate_to: localhost
+      become: false

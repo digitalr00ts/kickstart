@@ -1,0 +1,24 @@
+---
+- name: Apply pinned collection baseline to disposable guest
+  hosts: molecule
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Gather only role platform facts
+      ansible.builtin.setup:
+        gather_subset:
+          - '!all'
+          - '!min'
+          - distribution
+  roles:
+    - role: drts.casc.fedora_minimal
+      fedora_minimal_packages_install: []
+      fedora_minimal_ssh_port: 22
+      fedora_minimal_ssh_permit_root_login: false
+      fedora_minimal_ssh_password_authentication: false
+      fedora_minimal_ssh_allowed_groups: []
+      fedora_minimal_services_enabled:
+        - chronyd
+        - rsyslog
+      fedora_minimal_security_aide_init: true
+      fedora_minimal_security_apply_kernel_sysctl: true

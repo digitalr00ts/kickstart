@@ -1,0 +1,14 @@
+---
+- name: Start disposable network-enabled compatibility guest
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Start native QEMU with private test credentials
+      ansible.builtin.command:
+        argv:
+          - '{{ ansible_playbook_python }}'
+          - "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/scripts/vm-test.py"
+          - start
+          - --allow-network
+      changed_when: true

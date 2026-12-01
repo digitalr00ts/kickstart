@@ -1,0 +1,26 @@
+---
+- name: Snapshot active AIDE baseline before idempotence converge
+  hosts: molecule
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Checksum initialized active AIDE database
+      ansible.builtin.stat:
+        path: /var/lib/aide/aide.db.gz
+        checksum_algorithm: sha256
+      register: aide_baseline
+
+    - name: Require a nonempty initialized database
+      ansible.builtin.assert:
+        that:
+          - aide_baseline.stat.isreg | default(false)
+          - aide_baseline.stat.size | default(0) > 0
+          - aide_baseline.stat.checksum is defined
+
+    - name: Save checksum only on private controller
+      ansible.builtin.copy:
+        dest: "{{ lookup('env', 'COMPAT_AIDE_BASELINE') }}"
+        content: '{{ aide_baseline.stat.checksum }}'
+        mode: '0600'
+      delegate_to: localhost
+      become: false

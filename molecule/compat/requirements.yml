@@ -1,0 +1,9 @@
+---
+collections:
+  - name: https://github.com/drts01/ansible-collection.git
+    type: git
+    version: 5592311a54ea7c7782db8a258f1e53b3edeae73c
+  - name: ansible.posix
+    version: 2.2.2
+  - name: ansible.utils
+    version: 6.1.1
