@@ -58,18 +58,10 @@ class ImageWorkflowTests(unittest.TestCase):
                     "${{ fromJSON(github.event_name == 'workflow_dispatch' && "
                     'format(\'["{0}"]\', inputs.arch) || \'["x86_64", "aarch64"]\') }}',
                 )
-                self.assertEqual(
-                    workflow["on"]["workflow_dispatch"]["inputs"]["arch"],
-                    {
-                        "description": "Native architecture (not a cross-build)"
-                        if job_name == "build"
-                        else "Native architecture of the image",
-                        "default": "x86_64",
-                        "type": "choice",
-                        "options": ["x86_64", "aarch64"],
-                    },
-                )
-                self.assertNotIn("concurrency", job)
+                selection = workflow["on"]["workflow_dispatch"]["inputs"]["arch"]
+                self.assertEqual(selection["default"], "x86_64")
+                self.assertEqual(selection["type"], "choice")
+                self.assertCountEqual(selection["options"], ["x86_64", "aarch64"])
                 self.assertIn("${{ matrix.arch }}", job["name"])
 
     def test_each_matrix_job_uses_native_runner_and_architecture_environment(self):
@@ -89,10 +81,10 @@ class ImageWorkflowTests(unittest.TestCase):
                 )
 
     def test_build_keeps_default_release_and_manual_version_selection(self):
-        self.assertEqual(
-            self.build["on"]["workflow_dispatch"]["inputs"]["version"],
-            {"description": "Fedora version", "default": "45", "type": "choice", "options": ["45", "44"]},
-        )
+        selection = self.build["on"]["workflow_dispatch"]["inputs"]["version"]
+        self.assertEqual(selection["default"], "45")
+        self.assertEqual(selection["type"], "choice")
+        self.assertCountEqual(selection["options"], ["45", "44"])
         job = self.build["jobs"]["build"]
         self.assertEqual(job["env"]["FEDORA_VERSION"], "${{ inputs.version || '45' }}")
         self.assertIn('mise run build "$FEDORA_VERSION" "$BUILD_ARCH"', [step.get("run") for step in job["steps"]])

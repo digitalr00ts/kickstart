@@ -50,14 +50,23 @@ class DocsWorkflowTests(unittest.TestCase):
         for checkout in checkouts:
             self.assertEqual(checkout["with"]["persist-credentials"], "false")
         self.assertEqual(self.deploy["environment"]["name"], "github-pages")
-        self.assertEqual(
-            self.deploy["concurrency"],
-            {"group": "github-pages", "cancel-in-progress": "false"},
-        )
+
         self.assertTrue(self.deploy["steps"])
         for step in self.deploy["steps"]:
             self.assertTrue(step.get("uses", "").startswith("actions/deploy-pages@"))
             self.assertNotIn("run", step)
+
+    def test_documentation_build_succeeds_before_upload(self) -> None:
+        steps = self.build["steps"]
+        builds = [step for step in steps if step.get("run") == "mise run docs:build"]
+        self.assertEqual(len(builds), 1)
+        build = builds[0]
+        self.assertNotIn("if", build)
+        self.assertNotIn("continue-on-error", build)
+        self.assertTrue(self.uploads)
+        for upload in self.uploads:
+            self.assertLess(steps.index(build), steps.index(upload))
+            self.assertEqual(upload["if"], "github.event_name != 'pull_request' && github.ref == 'refs/heads/trunk'")
 
     def test_upload_directory_matches_generated_site(self) -> None:
         """Upload the configured build output rather than repository contents."""

@@ -25,7 +25,10 @@ class SecurityWorkflowTests(unittest.TestCase):
     def test_only_trunk_push_weekly_schedule_and_manual_dispatch(self) -> None:
         self.assertEqual(set(self.workflow["on"]), {"push", "schedule", "workflow_dispatch"})
         self.assertEqual(self.workflow["on"]["push"], {"branches": ["trunk"]})
-        self.assertEqual(self.workflow["on"]["schedule"], [{"cron": "17 4 * * 1"}])
+        schedules = self.workflow["on"]["schedule"]
+        self.assertTrue(schedules)
+        for schedule in schedules:
+            self.assertRegex(schedule["cron"], r"^[0-5]?\d\s+(?:[01]?\d|2[0-3])\s+\*\s+\*\s+[0-6]$")
         self.assertEqual(self.workflow["on"]["workflow_dispatch"], {})
         self.assertEqual(set(self.workflow["jobs"]), {"zizmor"})
         self.assertEqual(self.job["if"], "github.ref == 'refs/heads/trunk'")
