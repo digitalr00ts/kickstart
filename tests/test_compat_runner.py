@@ -37,6 +37,7 @@ class CompatibilityRunnerTests(unittest.TestCase):
         self.environments = []
         self.base = True
         self.guest = True
+        self.releases = {"base.json": "45", "guest.json": "45"}
         self.test_error = None
         self.destroy_error = None
         self.install_error = None
@@ -127,7 +128,7 @@ class CompatibilityRunnerTests(unittest.TestCase):
             json.dumps(
                 {
                     field: "passed",
-                    "fedora_release": "45",
+                    "fedora_release": self.releases[name],
                     "architecture": "aarch64",
                     "private_key": "credential-canary",
                 }
@@ -352,6 +353,18 @@ finally:
         self.assertEqual(report["base_validation"], "passed")
         self.assertEqual(report["compatibility"], "failed")
 
+    def test_valid_but_mismatched_guest_release_cannot_pass_compatibility(self):
+        self.releases["base.json"] = "44"
+        code, report = self.run_report()
+        self.assertEqual(code, 1)
+        self.assertEqual(report["result"], "failed")
+        self.assertEqual(report["base_validation"], "passed")
+        self.assertEqual(report["fedora_release"], "44")
+        self.assertEqual(report["compatibility"], "failed")
+        for field in ("test", "cleanup", "source_unchanged"):
+            self.assertEqual(report[field], "passed", field)
+        self.assertFalse(self.work.exists())
+
     def test_cleanup_failure_retains_private_pointer(self):
         self.pointer_remains = True
         self.destroy_error = compat.TerminationUnconfirmed()
@@ -375,6 +388,18 @@ finally:
         self.assertEqual(code, 1)
         self.assertEqual(report["cleanup"], "failed")
         self.assertTrue((self.work / "molecule/vm-state").exists())
+
+    def test_source_modification_fails_an_otherwise_successful_run(self):
+        self.modify = True
+        code, report = self.run_report()
+        self.assertEqual(code, 1)
+        self.assertEqual(report["result"], "failed")
+        self.assertEqual(report["source_unchanged"], "failed")
+        self.assertEqual(report["image"]["sha256_before"], hashlib.sha256(b"source image").hexdigest())
+        self.assertEqual(report["image"]["sha256_after"], hashlib.sha256(b"modified source").hexdigest())
+        for field in ("base_validation", "compatibility", "test", "cleanup"):
+            self.assertEqual(report[field], "passed", field)
+        self.assertFalse(self.work.exists())
 
     def test_source_modification_is_reported_even_after_test_failure(self):
         self.modify = True

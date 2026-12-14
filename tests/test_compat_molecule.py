@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -90,6 +91,12 @@ class CompatibilityTests(unittest.TestCase):
         verify = load("verify.yml")
         self.assertEqual(verify[0]["tasks"][0]["ansible.builtin.meta"], "reset_connection")
         self.assertEqual(verify[1]["ansible.builtin.import_playbook"], "../default/verify.yml")
+        self.assertEqual(len(verify), 3)
+        self.assertEqual(
+            [next(key for key in task if key.startswith("ansible.builtin.")) for task in verify[2]["tasks"]],
+            ["ansible.builtin.include_tasks", "ansible.builtin.setup", "ansible.builtin.copy"],
+        )
+        self.assertEqual(verify[2]["tasks"][0]["ansible.builtin.include_tasks"], "verify-outcomes.yml")
         for filename, variable, outcome in (
             ("prepare.yml", "COMPAT_BASE_REPORT", "base_validation"),
             ("verify.yml", "COMPAT_GUEST_REPORT", "verification"),
@@ -212,6 +219,61 @@ class CompatibilityTests(unittest.TestCase):
             self.assertEqual(receipt.read_text(), (ROOT / "molecule/default/verify-security.py").read_text().rstrip())
             self.assertFalse(report.exists(), details)
 
+    def test_real_verify_chain_blocks_success_marker_when_outcomes_fail(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            scenario = directory / "molecule/compat"
+            default = directory / "molecule/default"
+            scenario.mkdir(parents=True)
+            default.mkdir()
+            for filename in ("verify.yml", "verify-outcomes.yml"):
+                shutil.copyfile(COMPAT / filename, scenario / filename)
+            # Stub only the shared guest checks; execute the compatibility chain unchanged.
+            (default / "verify.yml").write_text(
+                yaml.safe_dump(
+                    [
+                        {
+                            "hosts": "molecule",
+                            "gather_facts": False,
+                            "tasks": [
+                                {
+                                    "name": "Supply successful base verification facts",
+                                    "ansible.builtin.set_fact": {
+                                        "ansible_facts": {
+                                            "distribution_version": "45",
+                                            "architecture": "aarch64",
+                                            "packages": {},
+                                        }
+                                    },
+                                }
+                            ],
+                        }
+                    ]
+                )
+            )
+            playbook = directory / "verify.yml"
+            playbook.write_text(
+                yaml.safe_dump(
+                    [
+                        {
+                            "hosts": "localhost",
+                            "gather_facts": False,
+                            "tasks": [{"ansible.builtin.add_host": {"name": "localhost", "groups": "molecule"}}],
+                        },
+                        {"ansible.builtin.import_playbook": str(scenario / "verify.yml")},
+                    ]
+                )
+            )
+            report = directory / "guest.json"
+            result = self.run_ansible(directory, playbook, {"COMPAT_GUEST_REPORT": str(report)})
+            details = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 2, details)
+            self.assertIn("TASK [Supply successful base verification facts]", result.stdout)
+            self.assertIn("TASK [Assert role packages are installed]", result.stdout)
+            self.assertIn("(item=openssh-server)", result.stdout)
+            self.assertNotIn("TASK [Write private controller compatibility evidence", result.stdout)
+            self.assertFalse(report.exists(), details)
+
     def test_outcome_assertions_accept_valid_and_reject_invalid_results(self):
         tasks = [task for task in load("verify-outcomes.yml") if "ansible.builtin.assert" in task]
         encoded = lambda text: base64.b64encode(text.encode()).decode()  # noqa: E731
@@ -256,7 +318,6 @@ class CompatibilityTests(unittest.TestCase):
             "ansible_host": "192.0.2.1",
             "independent_ssh": {"stdout": "admin"},
             "core_pattern": {"stdout": "core"},
-            "hardening_files": {"results": [{"content": encoded("wrong")} for _ in range(5)]},
             "private_hostkeys": {"matched": 0, "files": []},
             "aide_after": {"stat": {"isreg": True, "size": 10, "checksum": "b" * 64}},
             "protected_paths": {
@@ -267,7 +328,6 @@ class CompatibilityTests(unittest.TestCase):
                     }
                 ]
             },
-            "ansible_facts": {**facts, "packages": {}},
         }
         bad_services = copy.deepcopy(facts)
         bad_services["services"]["chronyd.service"]["status"] = "disabled"
