@@ -255,8 +255,10 @@ follow the [recovery guide](troubleshooting.md) rather than deleting a potential
 
 Use `tests/ansible_helpers.py` for isolated local Ansible execution and expected fixture outcomes;
 do not import runners from another test module.
-Batch shell and host-key failure fixtures into bounded local plays to reduce Ansible process startup overhead.
-Keep fixture state isolated, check every expected outcome, and retain the real finder/stat and Bash startup checks.
+Batch shell, host-key, AIDE, live core-policy
+and SELinux fixtures into bounded local plays to reduce process startup overhead.
+Keep fixture state isolated, reject unexpected success or unrelated failures,
+and retain the real finder/stat and Bash startup checks.
 These shims do not establish real guest PAM, SELinux or SSH behavior.
 
 Run checks that do not require a built image or a running guest:

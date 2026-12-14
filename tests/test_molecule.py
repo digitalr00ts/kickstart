@@ -13,7 +13,7 @@ import yaml
 from molecule.config import Config
 from molecule.model.schema_v3 import validate
 
-from ansible_helpers import run_ansible
+from ansible_helpers import expected_outcome, run_ansible
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = ROOT / "molecule/default"
@@ -213,67 +213,60 @@ class MoleculeTests(unittest.TestCase):
         )
         for task in (read_task, assert_task):
             self.assertFalse({"when", "ignore_errors", "failed_when", "changed_when"} & task.keys())
-        for content in ("1\n", "0\n", "enforcing\n", "", None):
-            with self.subTest(content=content), tempfile.TemporaryDirectory() as temporary:
-                directory = Path(temporary)
-                enforce = directory / "enforce"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            invocation = directory / "forbidden-invocations"
+            for tool in (
+                "setenforce",
+                "semanage",
+                "restorecon",
+                "setsebool",
+                "getenforce",
+                "sestatus",
+                "dnf",
+                "dnf5",
+                "yum",
+                "rpm",
+                "systemctl",
+            ):
+                stub = directory / tool
+                stub.write_text(
+                    f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(tool)} >> {shlex.quote(str(invocation))}\nexit 97\n"
+                )
+                stub.chmod(0o700)
+            checks, sources = [], []
+            for case, content in enumerate(("1\n", "0\n", "enforcing\n", "", None)):
+                enforce = directory / f"enforce-{case}"
                 if content is not None:
                     enforce.write_text(content)
-                invocation = directory / "forbidden-invocations"
-                for tool in (
-                    "setenforce",
-                    "semanage",
-                    "restorecon",
-                    "setsebool",
-                    "getenforce",
-                    "sestatus",
-                    "dnf",
-                    "dnf5",
-                    "yum",
-                    "rpm",
-                    "systemctl",
-                ):
-                    stub = directory / tool
-                    stub.write_text(
-                        f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(tool)} >> {shlex.quote(str(invocation))}\nexit 97\n"
-                    )
-                    stub.chmod(0o700)
-                playbook = directory / "playbook.yml"
-                playbook.write_text(
-                    yaml.safe_dump(
-                        [
-                            {
-                                "hosts": "localhost",
-                                "connection": "local",
-                                "gather_facts": False,
-                                "become": False,
-                                "environment": {"PATH": str(directory)},
-                                "vars": {"ansible_python_interpreter": sys.executable},
-                                # Replace only the sysfs path; execute the real modules and assertion.
-                                "tasks": [
-                                    dict(read_task, **{"ansible.builtin.slurp": {"src": str(enforce)}}),
-                                    assert_task,
-                                ],
-                            }
-                        ]
+                sources.append((enforce, content))
+                valid = content == "1\n"
+                checks.extend(
+                    expected_outcome(
+                        f"SELinux enforcement {case}",
+                        [dict(read_task, **{"ansible.builtin.slurp": {"src": str(enforce)}}), assert_task],
+                        error=None
+                        if valid
+                        else ("File not found" if content is None else "Effective SELinux mode must be enforcing"),
+                        failed_task=None if valid else (read_task if content is None else assert_task)["name"],
+                        environment={"PATH": str(directory)},
                     )
                 )
-                result = run_ansible(directory, playbook, timeout=30)
-                details = result.stdout + result.stderr
-                self.assertEqual(result.returncode, 0 if content == "1\n" else 2, details)
-                self.assertIn("changed=0", details)
-                self.assertIn("failed=0" if content == "1\n" else "failed=1", details)
-                self.assertIn("skipped=0", details)
-                self.assertFalse(invocation.exists(), details)
+            playbook = directory / "playbook.yml"
+            playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": checks}]))
+            result = run_ansible(directory, playbook)
+            details = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, details)
+            self.assertIn("changed=0", details)
+            self.assertIn("failed=0", details)
+            self.assertIn("skipped=0", details)
+            self.assertRegex(details, r"rescued=4\s")
+            self.assertFalse(invocation.exists(), details)
+            for enforce, content in sources:
                 if content is None:
-                    self.assertIn(read_task["name"], details)
-                    self.assertNotIn(assert_task["name"], details)
                     self.assertFalse(enforce.exists(), details)
                 else:
-                    self.assertIn(assert_task["name"], details)
                     self.assertEqual(enforce.read_text(), content)
-                    if content != "1\n":
-                        self.assertIn("Effective SELinux mode must be enforcing", details)
 
     def test_installed_schema_and_default_driver(self):
         for path, config in self.scenarios():

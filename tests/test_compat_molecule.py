@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 from molecule.model.schema_v3 import validate
 
-from ansible_helpers import COMPAT, run_ansible
+from ansible_helpers import COMPAT, expected_outcome, run_ansible
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -122,16 +122,21 @@ class CompatibilityTests(unittest.TestCase):
         )
         self.assertFalse(validation["changed_when"])
         self.assertNotIn("failed_when", validation)
-        for filename in ("side_effect.yml", "tasks/verify/outcomes.yml"):
-            tasks = load(filename)[0]["tasks"] if filename == "side_effect.yml" else load(filename)
-            index = next(
-                i for i, task in enumerate(tasks) if task.get("ansible.builtin.include_tasks", "").endswith("aide.yml")
-            )
-            self.assertIn("ansible.builtin.stat", tasks[index + 1])
-            for status in (0, 1, 24):
-                with self.subTest(stage=filename, status=status), tempfile.TemporaryDirectory() as temporary:
-                    directory = Path(temporary)
-                    aide = directory / "aide"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            checks, markers = [], []
+            for stage, filename in enumerate(("side_effect.yml", "tasks/verify/outcomes.yml")):
+                tasks = load(filename)[0]["tasks"] if filename == "side_effect.yml" else load(filename)
+                index = next(
+                    i
+                    for i, task in enumerate(tasks)
+                    if task.get("ansible.builtin.include_tasks", "").endswith("aide.yml")
+                )
+                self.assertIn("ansible.builtin.stat", tasks[index + 1])
+                for status in (0, 1, 24):
+                    root = directory / f"stage-{stage}-{status}"
+                    root.mkdir()
+                    aide = root / "aide"
                     aide.write_text(
                         f"#!{sys.executable}\nimport sys\n"
                         "print('private database listing')\n"
@@ -140,39 +145,34 @@ class CompatibilityTests(unittest.TestCase):
                     aide.chmod(0o700)
                     shared = copy.deepcopy(validation)
                     shared["ansible.builtin.shell"] = command.replace("/usr/sbin/aide", shlex.quote(str(aide)))
-                    included = directory / tasks[index]["ansible.builtin.include_tasks"]
+                    included = root / tasks[index]["ansible.builtin.include_tasks"]
                     included.parent.mkdir(parents=True, exist_ok=True)
                     included.write_text(yaml.safe_dump([shared]))
-                    marker = directory / "snapshot"
-                    playbook = directory / "check.yml"
-                    playbook.write_text(
-                        yaml.safe_dump(
+                    marker = root / "snapshot"
+                    markers.append((marker, status == 0))
+                    checks.extend(
+                        expected_outcome(
+                            f"AIDE stage {stage} status {status}",
                             [
+                                {**tasks[index], "ansible.builtin.include_tasks": str(included)},
                                 {
-                                    "hosts": "localhost",
-                                    "gather_facts": False,
-                                    "tasks": [
-                                        tasks[index],
-                                        {
-                                            "name": "Record checksum stage reached",
-                                            "ansible.builtin.copy": {
-                                                "dest": str(marker),
-                                                "content": "reached",
-                                                "mode": "0600",
-                                            },
-                                        },
-                                    ],
-                                }
-                            ]
+                                    "name": "Record checksum stage reached",
+                                    "ansible.builtin.copy": {"dest": str(marker), "content": "reached", "mode": "0600"},
+                                },
+                            ],
+                            error="database diagnostic" if status else None,
+                            failed_task=validation["name"] if status else None,
                         )
                     )
-                    completed = run_ansible(directory, playbook)
-                    details = completed.stdout + completed.stderr
-                    self.assertEqual(completed.returncode, 0 if status == 0 else 2, details)
-                    self.assertEqual(marker.exists(), status == 0, details)
-                    self.assertNotIn("private database listing", details)
-                    if status:
-                        self.assertIn("database diagnostic", details)
+            playbook = directory / "check.yml"
+            playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": checks}]))
+            completed = run_ansible(directory, playbook)
+            details = completed.stdout + completed.stderr
+            self.assertEqual(completed.returncode, 0, details)
+            self.assertNotIn("private database listing", details)
+            self.assertRegex(details, r"rescued=4\s")
+            for marker, expected in markers:
+                self.assertEqual(marker.exists(), expected, details)
 
     def test_real_aide_lists_valid_database_and_rejects_garbage(self):
         aide = shutil.which("aide")
@@ -474,32 +474,31 @@ class CompatibilityTests(unittest.TestCase):
         index = next(i for i, task in enumerate(tasks) if task["name"] == "Read live core dump policy")
         read = tasks[index]
         self.assertEqual(read["ansible.builtin.slurp"], {"src": "/proc/sys/kernel/core_pattern"})
-        for value in (b"|/bin/false\n", b"core\n", b"", None):
-            with self.subTest(value=value), tempfile.TemporaryDirectory() as temporary:
-                directory = Path(temporary)
-                source = directory / "core_pattern"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            checks = []
+            for case, value in enumerate((b"|/bin/false\n", b"core\n", b"", None)):
+                source = directory / f"core_pattern-{case}"
                 if value is not None:
                     source.write_bytes(value)
                 probe = copy.deepcopy(read)
                 probe["ansible.builtin.slurp"]["src"] = str(source)
-                playbook = directory / "check.yml"
-                playbook.write_text(
-                    yaml.safe_dump(
-                        [
-                            {
-                                "hosts": "localhost",
-                                "gather_facts": False,
-                                "tasks": [probe, tasks[index + 1]],
-                            }
-                        ]
+                valid = value == b"|/bin/false\n"
+                checks.extend(
+                    expected_outcome(
+                        f"Live core pattern {case}",
+                        [probe, tasks[index + 1]],
+                        error=None if valid else ("File not found" if value is None else "Assertion failed"),
+                        failed_task=None if valid else (read if value is None else tasks[index + 1])["name"],
                     )
                 )
-                completed = run_ansible(directory, playbook)
-                self.assertEqual(
-                    completed.returncode,
-                    0 if value == b"|/bin/false\n" else 2,
-                    completed.stdout + completed.stderr,
-                )
+            playbook = directory / "check.yml"
+            playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": checks}]))
+            completed = run_ansible(directory, playbook)
+            details = completed.stdout + completed.stderr
+            self.assertEqual(completed.returncode, 0, details)
+            self.assertIn("changed=0", details)
+            self.assertRegex(details, r"rescued=3\s")
 
     def test_outcome_assertions_accept_valid_and_reject_invalid_results(self):
         tasks = [task for task in load("tasks/verify/outcomes.yml") if "ansible.builtin.assert" in task]
