@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 SPEC = importlib.util.spec_from_file_location("vm_test", Path(__file__).resolve().parents[1] / "scripts/vm-test.py")
 vm = importlib.util.module_from_spec(SPEC)
@@ -32,6 +32,31 @@ class RunnerTests(unittest.TestCase):
         self.state.mkdir(mode=0o700)
         self.pointer = self.home / "vm-state"
         self.config = self.home / "instance-config.yml"
+
+    def test_run_checks_status_bounds_runtime_and_stringifies_argv(self):
+        argv = ["tool", self.home / "path with spaces", "literal;argument"]
+        result = subprocess.CompletedProcess([str(arg) for arg in argv], 0, "output")
+        with patch.object(vm.subprocess, "run", return_value=result) as run:
+            self.assertIs(vm.run(iter(argv), capture_output=True, text=True, env={"MODE": "test"}), result)
+        run.assert_called_once_with(
+            ["tool", str(self.home / "path with spaces"), "literal;argument"],
+            check=True,
+            timeout=300,
+            capture_output=True,
+            text=True,
+            env={"MODE": "test"},
+        )
+
+    def test_run_propagates_subprocess_failures(self):
+        for error in (subprocess.CalledProcessError(17, ["tool"]), subprocess.TimeoutExpired(["tool"], 300)):
+            with (
+                self.subTest(error=type(error).__name__),
+                patch.object(vm.subprocess, "run", side_effect=error) as run,
+                self.assertRaises(type(error)) as failure,
+            ):
+                vm.run(["tool"])
+            self.assertIs(failure.exception, error)
+            run.assert_called_once_with(["tool"], check=True, timeout=300)
 
     def test_native_architecture_aliases_and_rejection(self):
         for raw, expected in [("arm64", "aarch64"), ("aarch64", "aarch64"), ("amd64", "x86_64"), ("x86_64", "x86_64")]:
@@ -240,15 +265,27 @@ class RunnerTests(unittest.TestCase):
                 else:
                     self.assertEqual(json.loads(install.read_text()), ["-d", "-m", "0755", "/etc/sudoers.d"])
 
-    def test_mocked_customization_failure_propagates_and_leaves_source_fixture_unchanged(self):
+    def test_customization_failure_stops_subsequent_commands_and_preserves_source(self):
         image = self.home / "source.qcow2"
         image.write_bytes(b"source unchanged")
-        with (
-            patch.object(vm, "run", side_effect=[None, None, subprocess.CalledProcessError(1, "virt-customize")]),
-            self.assertRaises(subprocess.CalledProcessError),
-        ):
-            vm.customize(self.state, image, "Linux")
-        self.assertEqual(image.read_bytes(), b"source unchanged")
+        for index, tool in enumerate(("qemu-img", "ssh-keygen", "virt-customize")):
+            error = subprocess.CalledProcessError(17, [tool])
+            with (
+                self.subTest(tool=tool),
+                patch.object(vm.subprocess, "run", side_effect=[None] * index + [error]) as run,
+                self.assertRaises(subprocess.CalledProcessError) as failure,
+            ):
+                vm.customize(self.state, image, "Linux")
+            self.assertIs(failure.exception, error)
+            self.assertEqual(
+                [item.args[0][0] for item in run.call_args_list],
+                ["qemu-img", "ssh-keygen", "virt-customize"][: index + 1],
+            )
+            for item in run.call_args_list:
+                self.assertTrue(item.kwargs["check"])
+                self.assertEqual(item.kwargs["timeout"], 300)
+                self.assertTrue(all(isinstance(arg, str) for arg in item.args[0]))
+            self.assertEqual(image.read_bytes(), b"source unchanged")
 
     def test_macos_customizes_in_existing_builder_and_requires_shared_image(self):
         with patch.object(vm, "run") as run:
@@ -356,14 +393,33 @@ class RunnerTests(unittest.TestCase):
         child.poll.return_value = None
         child.wait.side_effect = [subprocess.TimeoutExpired("qemu", 10), 0]
         vm.stop_child(child)
-        child.terminate.assert_called_once()
-        child.kill.assert_called_once()
-        self.assertEqual(child.wait.call_count, 2)
+        self.assertEqual(
+            child.mock_calls,
+            [call.poll(), call.terminate(), call.wait(timeout=10), call.kill(), call.wait(timeout=10)],
+        )
         child.reset_mock()
         child.poll.return_value = 0
         vm.stop_child(child)
-        child.terminate.assert_not_called()
-        child.kill.assert_not_called()
+        self.assertEqual(child.mock_calls, [call.poll()])
+
+    def test_stop_reaps_after_terminate_without_unnecessary_kill(self):
+        child = MagicMock()
+        child.poll.return_value = None
+        vm.stop_child(child)
+        self.assertEqual(child.mock_calls, [call.poll(), call.terminate(), call.wait(timeout=10)])
+
+    def test_stop_propagates_failed_final_reap(self):
+        child = MagicMock()
+        child.poll.return_value = None
+        error = subprocess.TimeoutExpired("qemu", 10)
+        child.wait.side_effect = [subprocess.TimeoutExpired("qemu", 10), error]
+        with self.assertRaises(subprocess.TimeoutExpired) as failure:
+            vm.stop_child(child)
+        self.assertIs(failure.exception, error)
+        self.assertEqual(
+            child.mock_calls,
+            [call.poll(), call.terminate(), call.wait(timeout=10), call.kill(), call.wait(timeout=10)],
+        )
 
     def test_supervisor_acknowledges_only_after_child_exit(self):
         (self.state / "command.json").write_text('["qemu", "overlay-only"]')
@@ -371,8 +427,11 @@ class RunnerTests(unittest.TestCase):
         server.accept.return_value = (connection, None)
         connection.__enter__.return_value = connection
         connection.recv.return_value = b"stop\n"
-        child.poll.return_value = None
-        connection.sendall.side_effect = lambda _data: child.wait.assert_called()
+        child.poll.side_effect = [None, 0]
+        child.wait.side_effect = [subprocess.TimeoutExpired("qemu", 10), 0]
+        events = MagicMock()
+        events.attach_mock(child, "child")
+        events.attach_mock(connection.sendall, "acknowledge")
         with (
             patch.object(vm.signal, "signal"),
             patch.object(vm.socket, "socket") as sock,
@@ -381,8 +440,40 @@ class RunnerTests(unittest.TestCase):
             sock.return_value.__enter__.return_value = server
             vm.supervise(self.state)
         self.assertEqual(popen.call_args.args[0], ["qemu", "overlay-only"])
-        child.terminate.assert_called()
-        connection.sendall.assert_called_once_with(b'{"ok":true}\n')
+        self.assertEqual(
+            events.mock_calls,
+            [
+                call.child.poll(),
+                call.child.terminate(),
+                call.child.wait(timeout=10),
+                call.child.kill(),
+                call.child.wait(timeout=10),
+                call.acknowledge(b'{"ok":true}\n'),
+                call.child.poll(),
+            ],
+        )
+
+    def test_supervisor_does_not_acknowledge_when_final_reap_fails(self):
+        (self.state / "command.json").write_text('["qemu", "overlay-only"]')
+        server, connection, child = MagicMock(), MagicMock(), MagicMock()
+        server.accept.return_value = (connection, None)
+        connection.__enter__.return_value = connection
+        connection.recv.return_value = b"stop\n"
+        child.poll.return_value = None
+        child.wait.side_effect = subprocess.TimeoutExpired("qemu", 10)
+        with (
+            patch.object(vm.signal, "signal"),
+            patch.object(vm.socket, "socket") as sock,
+            patch.object(vm.subprocess, "Popen", return_value=child),
+            self.assertRaises(subprocess.TimeoutExpired),
+        ):
+            sock.return_value.__enter__.return_value = server
+            vm.supervise(self.state)
+        connection.sendall.assert_not_called()
+        self.assertEqual(
+            child.mock_calls,
+            [call.poll(), call.terminate(), call.wait(timeout=10), call.kill(), call.wait(timeout=10)] * 2,
+        )
 
     def test_ssh_retries_and_checks_admin_sudo(self):
         with patch.object(vm, "rpc"), patch.object(vm.time, "sleep"), patch.object(vm.subprocess, "run") as run:
@@ -439,11 +530,18 @@ class RunnerTests(unittest.TestCase):
             patch.object(vm.socket, "socket"),
             patch.object(vm, "qemu_command", return_value=["qemu"]),
             patch.object(vm, "customize", side_effect=RuntimeError("customize failed")),
+            patch.object(vm.subprocess, "Popen") as popen,
+            patch.object(vm, "rpc") as rpc,
+            patch.object(vm, "wait_for_ssh") as wait,
             self.assertRaisesRegex(RuntimeError, "customize failed"),
         ):
             vm.start(self.pointer, self.config)
+        popen.assert_not_called()
+        rpc.assert_not_called()
+        wait.assert_not_called()
         self.assertEqual(list(self.home.glob(".molecule-vm-*")), [self.state])
         self.assertFalse(self.pointer.exists())
+        self.assertFalse(self.config.exists())
 
     def prepare_start(self):
         for target, name, value in [
