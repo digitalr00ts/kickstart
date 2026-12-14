@@ -16,11 +16,9 @@ provision:
   - mode: system
     script: |
       #!/usr/bin/env bash
-
       set -euo pipefail
 
-
-      dnf install -y kiwi-systemdeps uv libguestfs-tools-c
+      dnf install -y kiwi-systemdeps uv libguestfs-tools-c policycoreutils-python-utils
 
       # Keep Linux environments and disk staging off the macOS shared filesystem.
       install -d -o lima -g lima -m 0755 /opt/kiwi-build /opt/kiwi-build/output

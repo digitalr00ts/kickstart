@@ -13,8 +13,8 @@ Fix:
 - Install [host dependencies](building.md#prerequisites); Python packages do not replace KIWI system dependencies.
 - Run `mise install` for pinned tools; build and test tasks sync their own locked Python dependencies.
 - For contributor dependencies and Git hooks, run `mise run setup:dev` after `mise install`.
-- On Fedora, install `kiwi-systemdeps` and the native QEMU, EFI firmware, `libguestfs-tools-c`,
-  `openssh-clients` packages.
+- On Fedora, install `kiwi-systemdeps`, `policycoreutils-python-utils` and `util-linux` for root assembly,
+  SELinux labeling and `unshare`; add native QEMU, EFI firmware, `libguestfs-tools-c` and `openssh-clients` for tests.
 - On macOS, run `brew install mise qemu`, then `mise install` for Lima; run `virt-customize` inside the builder,
   not on macOS.
 - Install system Java/Jing if KIWI description validation fails in hooks.
@@ -35,16 +35,24 @@ mise run lima stop kiwi-builder
 mise run lima start kiwi-builder
 ```
 
-If startup still fails, inspect Lima logs and local virtualization/network requirements.
-Only recreate the instance after preserving any needed builder-local files; deletion discards its VM disk:
-
-```bash
-mise run lima delete kiwi-builder
-mise run build
-```
-
 Use the configured `LIMA_INSTANCE` instead of `kiwi-builder` in these commands if overriding the default builder.
 Keep the same instance selection for builds and tests.
+If startup still fails, inspect Lima logs and local virtualization/network requirements.
+Do not delete an existing instance or cache disk, or assume that restarting applies a changed repository template.
+Preserve builder-local output, logs and retained root stages before any manual recovery.
+A previously recovered or renamed builder is usable only after checking its own configuration and disk attachment;
+its name alone does not establish compatibility.
+
+Run `mise run build` to create or start the default builder.
+No additional cache disk or initialization is required.
+KIWI reuses `/var/cache/kiwi/fedora-<image-version>/<arch>/` inside the builder across builds.
+A replacement builder starts with an empty cache.
+
+For an older instance that still expects the former cache disk, preserve its disk and configuration.
+Use `LIMA_INSTANCE=kiwi-builder-new mise run build` with an unused name to use the current template;
+keep that instance selection for tests too.
+Do not automatically detach or delete the old disk, or remove its DNF configuration during recovery.
+The current template uses ordinary Fedora DNF defaults and no additional disks.
 
 ## Test Guest Fails to Connect Over SSH
 
@@ -160,15 +168,49 @@ reproduce on a Fedora Linux host or the macOS Fedora Lima builder rather than as
 sufficient.
 Do not detach unrelated host loop devices to force a build to proceed.
 
+Use `scripts/build.sh` for native Linux and Lima assembly.
+The root helper requires `unshare --mount --propagation private`
+and retains failed stages under `/var/lib/kiwi-build/build.*`; do not rerun it directly in the host mount namespace.
+For SELinux staging failures, install `policycoreutils-python-utils` and inspect the persistent `rpm_var_lib_t` rule
+for `/var/lib/kiwi-build(/.*)?`, directory ownership and labels.
+The staging parent is root-owned, mode `0700`; `semanage` and `restorecon` establish its labeling.
+Preserve conflicting local policy for review rather than disabling SELinux or replacing rules blindly.
+
 For an os-prober mount refusal, inspect build logs and mounts before retrying.
 Do not exclude `os-prober`: Fedora GRUB requires it as a hard dependency.
 `kiwi/post_bootstrap.sh` sets `GRUB_DISABLE_OS_PROBER=true` before the GRUB package transaction;
-`kiwi/config.sh` reinforces the configuration.
+the build helper exports it globally and `kiwi/config.sh` reinforces the configuration.
 `kiwi/config.sh` fails if `findmnt` fails or reports `/var/lib/os-prober/mount` or its descendants.
 This targeted check does not guard every KIWI relabel or provide a generic mount sandbox.
+`scripts/build-linux.sh` invokes the build environment's Python and `kiwi-ng` directly in the private mount namespace.
+Treat distro assembly as trusted, privileged work; the namespace isolates mount propagation, not device access.
+Inspect mounts in the owning process's mount namespace if assembly is still running;
+a host-only `findmnt` cannot prove that private-namespace mounts are gone.
+Stop the owning build and confirm its namespace has exited, then check for remaining mounts and loop-device users.
+Do not run `rm -rf` on retained root staging while mounts are present, or detach unrelated devices.
+Preserve the stage and investigate if shutdown or mount ownership cannot be confirmed.
 
 For signature failures or logs reporting skipped OpenPGP/GPG/signature checks,
 retain the stage and inspect repository configuration,
 HTTPS metalink access and the matching Fedora primary key in `kiwi/keys/`.
 Both descriptions enable `rpm-check-signatures` and per-repository `package_gpgcheck` explicitly;
 do not disable verification or substitute an unverified key to obtain an artifact.
+
+For occupied output or export failures, preserve existing images, manifests and recovery logs first.
+Both native Linux and macOS require `output/<arch>/`
+(or the selected output root's architecture directory) to be absent or empty and not a symlink.
+Only the finished QCOW2 and optional package manifests are exported from private root staging;
+failed source staging remains available at the reported path.
+A cleanup failure can occur after publication: inspect both the final output and retained source before retrying.
+Destroy test guests and recover retained compatibility state before using `mise run clean`; it deletes default output,
+not live mounts, retained root stages, builder-local package caches or Lima disks.
+
+Keep runtime evidence scoped: the earlier Fedora 45 `aarch64` macOS Lima build completed QCOW2 export.
+Its Molecule test booted and reached SSH and sudo readiness,
+but failed the combined locked-account/contextual effective-SSH verification task.
+`no_log` censored the exact failure; do not infer a specific insecure field or root cause.
+Teardown passed, but full guest verification remains unresolved.
+The current helper completed a Fedora 45 `aarch64` build and export using its builder-local RPM cache.
+First-time provisioning with the disk-free Lima template has not been separately runtime-validated.
+Native Linux, `x86_64`, Fedora 44 and physical hardware remain runtime-unvalidated.
+Validate helper regressions, real image builds, QEMU boots and physical hardware separately.

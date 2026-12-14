@@ -7,11 +7,9 @@ err() {
   exit 1
 }
 
-# Normalize host architecture aliases and reject unsupported build targets.
-# Arguments:
-#   $1: Architecture name reported by the host or supplied by the caller.
-# Outputs:
-#   Write x86_64 or aarch64 to stdout; report unsupported names to stderr.
+# Accept host aliases without allowing unsupported build targets.
+# Arguments: Architecture name.
+# Outputs: x86_64 or aarch64 on stdout.
 normalize_arch() {
   case "$1" in
     arm64 | aarch64)
@@ -26,11 +24,26 @@ normalize_arch() {
   esac
 }
 
+# Refuse to replace existing artifacts, including through symlinks.
+# Globals: Toggle nullglob and dotglob to include hidden directory entries.
+# Arguments: Destination directory.
+# Outputs: Error on stderr if the destination is not absent or empty.
+require_empty_output() {
+  local destination=$1
+  [[ ! -L $destination ]] || err "Output is a symlink: $destination."
+  if [[ -e $destination ]]; then
+    [[ -d $destination ]] || err "Output is not a directory: $destination."
+    local entries
+    shopt -s nullglob dotglob
+    entries=("$destination"/*)
+    shopt -u nullglob dotglob
+    ((${#entries[@]} == 0)) || err "Output is not empty: $destination."
+  fi
+}
+
 # Keep EXIT cleanup in the subshell so main's local staging paths remain in scope.
-# Globals:
-#   Read OUTPUT_DIR, LIMA_INSTANCE, UV_PROJECT_ENVIRONMENT, HOME and EUID.
-# Outputs:
-#   Write build logs and the artifact directory to stdout; failures to stderr.
+# Globals: Read OUTPUT_DIR, LIMA_INSTANCE, UV_PROJECT_ENVIRONMENT, HOME and EUID.
+# Outputs: Build logs and artifact directory on stdout; failures on stderr.
 main() (
   local root version arch native_arch output_dir lima_instance
   root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -45,86 +58,71 @@ main() (
   mkdir -p -- "$output_dir"
   output_dir=$(CDPATH='' cd -- "$output_dir" && pwd)
 
+  local final_output="$output_dir/$arch" export_staging build_stage=''
+  require_empty_output "$final_output"
+  export_staging=$(mktemp -d "$output_dir/.$arch.XXXXXXXX")
+  cleanup() {
+    local status=$?
+    trap - EXIT
+    rm -rf -- "$export_staging"
+    if ((status != 0)) && [[ -n $build_stage ]]; then
+      printf 'Build staging retained on builder at %s\n' "$build_stage" >&2
+    fi
+    exit "$status"
+  }
+  trap cleanup EXIT
+  mkdir -- "$export_staging/$arch"
+
+  # Empty command prefixes run locally; Lima prefixes run the same operations in Fedora.
+  local on_builder=() as_builder_root=() build_venv
   case "$(uname -s)" in
     Linux)
       cd -- "$root"
       command -v uv > /dev/null || err 'uv not found.'
-      local UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT:-"$root/.venv"}
-      [[ $UV_PROJECT_ENVIRONMENT == /* ]] || UV_PROJECT_ENVIRONMENT="$root/$UV_PROJECT_ENVIRONMENT"
-      export UV_PROJECT_ENVIRONMENT
-      uv sync --group build --frozen
-      local kiwi
-      kiwi=("$UV_PROJECT_ENVIRONMENT/bin/kiwi-ng")
-      if [[ ${EUID:-$(id -u)} != 0 ]]; then kiwi=(sudo -- "${kiwi[@]}"); fi
-      "${kiwi[@]}" --type oem --profile "$arch" --kiwi-file "fedora-$version.kiwi" system build \
-        --description "$root/kiwi" --target-dir "$output_dir/$arch"
+      build_venv=${UV_PROJECT_ENVIRONMENT:-"$root/.venv"}
+      [[ $build_venv == /* ]] || build_venv="$root/$build_venv"
+      if [[ ${EUID:-$(id -u)} != 0 ]]; then as_builder_root=(sudo --); fi
       ;;
     Darwin)
-      local final_output host_output guest_output listing status name state
-      final_output="$output_dir/$arch"
-      check_output() {
-        [[ ! -L $final_output ]] || err "Output is a symlink: $final_output."
-        if [[ -e $final_output ]]; then
-          [[ -d $final_output ]] || err "Output is not a directory: $final_output."
-          local entries
-          shopt -s nullglob dotglob
-          entries=("$final_output"/*)
-          shopt -u nullglob dotglob
-          ((${#entries[@]} == 0)) || err "Output is not empty: $final_output."
-        fi
-      }
-      check_output
-      host_output=$(mktemp -d "$output_dir/.$arch.XXXXXXXX")
-      guest_output=
-      cleanup() {
-        local status=$?
-        trap - EXIT
-        rm -rf -- "$host_output"
-        if ((status != 0)) && [[ -n $guest_output ]]; then
-          printf 'Guest output retained at %s\n' "$guest_output" >&2
-        fi
-        exit "$status"
-      }
-      trap cleanup EXIT
-      mkdir -- "$host_output/$arch"
       command -v limactl > /dev/null || err 'limactl not found; install Lima.'
       # The guest must see source paths at the same absolute location.
       case "$root/" in "$HOME/"*) ;; *) err 'Place the repository under home for the Lima shared mount.' ;; esac
+      local listing status='' name state
       listing=$(limactl list --format '{{.Name}} {{.Status}}')
-      status=
       while read -r name state; do
         if [[ $name == "$lima_instance" ]]; then status=$state; fi
       done <<< "$listing"
       case "$status" in
-        '')
-          limactl start --tty=false --name "$lima_instance" "$root/lima/kiwi-builder.yaml"
-          ;;
-        Stopped)
-          limactl start --tty=false "$lima_instance"
-          ;;
+        '') limactl start --tty=false --name "$lima_instance" "$root/lima/kiwi-builder.yaml" ;;
+        Stopped) limactl start --tty=false "$lima_instance" ;;
         Running) ;;
-        *)
-          err "Builder has unsupported status '$status'."
-          ;;
+        *) err "Builder has unsupported status '$status'." ;;
       esac
-      guest_output=$(limactl shell "$lima_instance" mktemp -d /opt/kiwi-build/output/build.XXXXXXXX)
-      limactl shell --workdir "$root" "$lima_instance" env \
-        "OUTPUT_DIR=$guest_output" UV_PROJECT_ENVIRONMENT=/opt/kiwi-build/.venv \
-        bash "$root/scripts/build.sh" "$version" "$arch"
-      limactl shell "$lima_instance" sudo bash "$root/scripts/export-image.sh" "$guest_output/$arch" \
-        | tar -xf - -C "$host_output/$arch"
-      check_output
-      if [[ -d $final_output ]]; then rmdir -- "$final_output"; fi
-      # Move into the parent so a competing destination is never treated as a container.
-      mv -n -- "$host_output/$arch" "$output_dir/"
-      [[ ! -d $host_output/$arch ]] || err "Output was not published: $final_output."
-      limactl shell "$lima_instance" sudo rm -rf -- "$guest_output"
-      guest_output=
+      on_builder=(limactl shell --workdir "$root" "$lima_instance")
+      as_builder_root=("${on_builder[@]}" sudo --)
+      build_venv=/opt/kiwi-build/.venv
       ;;
-    *)
-      err 'Only Linux and macOS build hosts are supported.'
-      ;;
+    *) err 'Only Linux and macOS build hosts are supported.' ;;
   esac
+
+  "${on_builder[@]}" env "UV_PROJECT_ENVIRONMENT=$build_venv" uv sync --group build --frozen
+
+  build_stage=$("${as_builder_root[@]}" bash "$root/scripts/build-linux.sh" \
+    "$root" "$version" "$arch" "$build_venv/bin/python" "$build_venv/bin/kiwi-ng")
+  [[ $build_stage == /var/lib/kiwi-build/build.* && $build_stage != *$'\n'* && $build_stage != */../* ]] ||
+    err 'Build helper returned an invalid staging path.'
+
+  "${as_builder_root[@]}" bash "$root/scripts/export-image.sh" "$build_stage" \
+    | tar -xf - -C "$export_staging/$arch"
+
+  require_empty_output "$final_output"
+  if [[ -d $final_output ]]; then rmdir -- "$final_output"; fi
+  # Move into the parent so a competing destination is never treated as a container.
+  mv -n -- "$export_staging/$arch" "$output_dir/"
+  [[ ! -d $export_staging/$arch ]] || err "Output was not published: $final_output."
+
+  "${as_builder_root[@]}" rm -rf -- "$build_stage"
+  build_stage=
   printf 'Artifacts: %s/%s\n' "$output_dir" "$arch"
 )
 

@@ -75,7 +75,14 @@ printf '\\n' >> "$COMMAND_LOG"
 case "$name" in
   uname) if [[ ${1:-} == -s ]]; then echo "$TEST_SYSTEM"; else echo "$TEST_ARCH"; fi ;;
   uv) [[ $FAIL_COMMAND != uv ]] ;;
-  sudo|kiwi-ng) [[ $FAIL_COMMAND != kiwi ]] ;;
+  sudo)
+    [[ $FAIL_COMMAND != kiwi ]] || exit 1
+    case "$*" in
+      *build-linux.sh*) echo /var/lib/kiwi-build/build.test ;;
+      *export-image.sh*) cat "$EXPORT_ARCHIVE"; [[ $FAIL_COMMAND != export ]] ;;
+      *'rm -rf'*) [[ $FAIL_COMMAND != cleanup ]] ;;
+    esac ;;
+  kiwi-ng) [[ $FAIL_COMMAND != kiwi ]] ;;
   mv)
     [[ $FAIL_COMMAND != publish ]] || exit 1
     if [[ $FAIL_COMMAND == publish-race ]]; then
@@ -87,7 +94,13 @@ case "$name" in
     [[ $FAIL_COMMAND != lima ]] || exit 1
     case "$*" in
       *list*) if [[ -n $LIMA_STATUS ]]; then echo "kiwi-builder $LIMA_STATUS"; fi ;;
-      *mktemp*) echo /opt/kiwi-build/output/build.test ;;
+      *'uv sync'*) [[ $FAIL_COMMAND != uv ]] ;;
+      *build-linux.sh*)
+        if [[ $FAIL_COMMAND == build ]]; then
+          echo 'Build staging retained at /var/lib/kiwi-build/build.failed' >&2
+          exit 1
+        fi
+        echo /var/lib/kiwi-build/build.test ;;
       *export-image.sh*)
         if [[ $FAIL_COMMAND == race ]]; then
           mkdir -p -- "$OUTPUT_DIR/aarch64"
@@ -95,8 +108,7 @@ case "$name" in
         fi
         cat "$EXPORT_ARCHIVE"
         [[ $FAIL_COMMAND != export ]] ;;
-      *build.sh*) [[ $FAIL_COMMAND != build ]] ;;
-      *'sudo rm'*) [[ $FAIL_COMMAND != cleanup ]] ;;
+      *'rm -rf'*) [[ $FAIL_COMMAND != cleanup ]] ;;
     esac ;;
 esac
 """)
@@ -140,23 +152,27 @@ esac
         result, commands = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("<sync> <--group> <build> <--frozen>", commands)
-        self.assertTrue("/bin/kiwi-ng>" in commands or "kiwi-ng <--type>" in commands)
+        self.assertIn("/bin/kiwi-ng>", commands)
+        self.assertIn("/scripts/build-linux.sh>", commands)
+        self.assertIn("/bin/python>", commands)
         self.assertNotIn("sudo <uv>", commands)
-        self.assertIn("out with spaces/x86_64>", commands)
+        self.assertIn("out with spaces/x86_64", result.stdout)
 
     def test_linux_selects_requested_description_and_defaults_to_45(self):
         for args, version in (((), "45"), (("44",), "44"), (("45",), "45")):
             with self.subTest(args=args):
                 result, commands = self.invoke(args=args)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(f"<--kiwi-file> <fedora-{version}.kiwi>", commands)
+                self.assertIn(f"<{version}> <x86_64>", commands)
 
-    def test_macos_forwards_default_and_explicit_versions_to_native_builder(self):
+    def test_macos_forwards_default_and_explicit_versions_to_assembly_helper(self):
         for args, version in (((), "45"), (("44",), "44"), (("45",), "45")):
             with self.subTest(args=args):
                 result, commands = self.invoke(system="Darwin", arch="arm64", args=args)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(f"/scripts/build.sh> <{version}> <aarch64>", commands)
+                self.assertIn(f"<{version}> <aarch64>", commands)
+                self.assertIn("/scripts/build-linux.sh>", commands)
+                self.assertNotIn("/scripts/build.sh>", commands)
 
     def test_workflow_defaults_to_fedora_45_and_keeps_44_selectable(self):
         workflow = yaml.load((ROOT / ".github/workflows/build.yml").read_text(), Loader=yaml.BaseLoader)
@@ -180,20 +196,49 @@ esac
         result, _ = self.invoke(fail="kiwi")
         self.assertNotEqual(result.returncode, 0)
 
+    def test_macos_dependency_failure_stops_assembly(self):
+        result, commands = self.invoke(system="Darwin", arch="arm64", fail="uv")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("/scripts/build-linux.sh>", commands)
+        self.assertEqual(result.output_entries, [])
+
+    def test_linux_rejects_occupied_output_before_sync(self):
+        for occupied in ("nonempty", "file", "symlink", "dangling"):
+            with self.subTest(occupied=occupied):
+                result, commands = self.invoke(arch="aarch64", occupied=occupied)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("uv", commands)
+                self.assertEqual(result.output_entries, ["aarch64"])
+
+    def test_linux_export_and_publication_failures_retain_source(self):
+        for failure in ("export", "truncated", "publish", "publish-race"):
+            with self.subTest(failure=failure):
+                result, commands = self.invoke(arch="aarch64", fail=failure)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("<--> <rm>", commands)
+                self.assertIn("Build staging retained", result.stderr)
+                expected = {"aarch64/.keep": b"user data"} if failure == "publish-race" else {}
+                self.assertEqual(result.output_files, expected)
+                self.assertNotIn("Artifacts:", result.stdout)
+
     def test_macos_exports_from_guest_staging(self):
         result, commands = self.invoke(system="Darwin", arch="arm64")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("<kiwi-builder>", commands)
         self.assertIn("<UV_PROJECT_ENVIRONMENT=/opt/kiwi-build/.venv>", commands)
-        self.assertIn("/scripts/export-image.sh> </opt/kiwi-build/output/build.test/aarch64>", commands)
+        self.assertNotIn("KIWI_LIMA_CACHE", commands)
+        self.assertNotIn("<disk>", commands)
+        self.assertIn("/scripts/export-image.sh> </var/lib/kiwi-build/build.test>", commands)
+        self.assertEqual(commands.count("/scripts/export-image.sh>"), 1)
+        self.assertNotIn("<mktemp>", commands)
         self.assertIn("out with spaces/aarch64", result.stdout)
         self.assertEqual(
             result.output_files,
             {"aarch64/image with spaces.qcow2": b"disk" * 1024, "aarch64/image with spaces.packages": b"kernel"},
         )
         self.assertEqual(result.output_entries, ["aarch64"])
-        self.assertIn("<sudo> <rm> <-rf> <--> </opt/kiwi-build/output/build.test>", commands)
-        self.assertNotIn("Guest output retained", result.stderr)
+        self.assertIn("<sudo> <--> <rm> <-rf> <--> </var/lib/kiwi-build/build.test>", commands)
+        self.assertNotIn("Build staging retained", result.stderr)
 
     def test_macos_rejects_occupied_output_before_any_lima_call(self):
         for occupied in ("nonempty", "file", "symlink", "dangling"):
@@ -221,18 +266,18 @@ esac
                 result, commands = self.invoke(system="Darwin", arch="arm64", fail=failure)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.output_entries, [])
-                self.assertNotIn("<sudo> <rm>", commands)
-                self.assertIn("Guest output retained at /opt/kiwi-build/output/build.test", result.stderr)
+                self.assertNotIn("<--> <rm>", commands)
+                self.assertIn("Build staging retained", result.stderr)
                 self.assertNotIn("Artifacts:", result.stdout)
 
-    def test_macos_failure_before_guest_allocation_removes_host_staging(self):
+    def test_macos_failure_before_assembly_removes_host_staging(self):
         for options in ({"fail": "lima"}, {"status": "Broken"}):
             with self.subTest(**options):
                 result, commands = self.invoke(system="Darwin", arch="arm64", **options)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.output_entries, [])
-                self.assertNotIn("<sudo> <rm>", commands)
-                self.assertNotIn("Guest output retained", result.stderr)
+                self.assertNotIn("<--> <rm>", commands)
+                self.assertNotIn("Build staging retained", result.stderr)
                 self.assertNotIn("Artifacts:", result.stdout)
 
     def test_macos_preserves_files_created_during_build(self):
@@ -242,8 +287,8 @@ esac
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.output_files, {"aarch64/.keep": b"user data"})
                 self.assertEqual(result.output_entries, ["aarch64"])
-                self.assertNotIn("<sudo> <rm>", commands)
-                self.assertIn("Guest output retained", result.stderr)
+                self.assertNotIn("<--> <rm>", commands)
+                self.assertIn("Build staging retained", result.stderr)
 
     def test_macos_failure_preserves_unowned_siblings(self):
         result, _ = self.invoke(system="Darwin", arch="arm64", fail="truncated", siblings=True)
@@ -262,7 +307,7 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.output_entries, ["aarch64"])
         self.assertEqual(len(result.output_files), 2)
-        self.assertIn("Guest output retained", result.stderr)
+        self.assertIn("Build staging retained", result.stderr)
         self.assertNotIn("Artifacts:", result.stdout)
 
     def test_missing_lima_instance_is_created(self):

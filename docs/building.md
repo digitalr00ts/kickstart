@@ -38,11 +38,12 @@ If the repository is already cloned, use that checkout; on macOS it must be unde
 Install build dependencies and pinned tools:
 
 ```bash
-sudo dnf install kiwi-systemdeps
+sudo dnf install kiwi-systemdeps policycoreutils-python-utils util-linux
 mise install
 ```
 
-Let `mise install` provide pinned QEMU binaries on Linux.
+Install `policycoreutils-python-utils` for persistent SELinux staging labels and `util-linux` for `unshare`.
+Let `mise install` provide pinned QEMU binaries on Linux; do not change host tool pins for staging.
 Install additional [VM test prerequisites](#vm-test-prerequisites) only when you are ready to boot the image.
 
 ### Apple Silicon macOS
@@ -57,8 +58,20 @@ mise install
 Let `mise install` install Lima on macOS; keep QEMU and EFI firmware as system prerequisites.
 The mise QEMU package supports Linux only; retain Homebrew QEMU on macOS.
 Keep the checkout and test images under your home directory, which the builder shares writable.
-The build wrapper creates or starts `kiwi-builder` using `lima/kiwi-builder.yaml`.
-KIWI runs inside Fedora, not on the macOS host; no manual Lima creation or login is required.
+KIWI runs inside Fedora, not on the macOS host.
+Run `mise run build`; the wrapper automatically creates or starts the default `kiwi-builder`.
+No additional disk or cache setup is required.
+KIWI retains downloaded RPMs under `/var/cache/kiwi/fedora-<image-version>/<arch>/` inside the builder.
+Reuse that instance for warm builds; replacing it starts with an empty cache.
+Ordinary builder DNF operations use Fedora's default configuration.
+Retain normal metadata freshness checks; package caching does not make builds exactly reproducible.
+
+Use `LIMA_INSTANCE=kiwi-builder-new mise run build` with an unused name to create a separate builder.
+Use the same `LIMA_INSTANCE` for subsequent builds and tests.
+Changing the repository template does not update an existing instance's configuration.
+Existing builders may retain the former cache-disk attachment and DNF drop-in;
+choose a new instance to use the current template without modifying retained state.
+Leave any existing named cache disk intact; builds no longer require or manage it.
 Keep host `output/aarch64/` absent or empty before building; move existing artifacts aside rather than overwrite them.
 
 ### Check build prerequisites
@@ -117,13 +130,20 @@ use release-specific Fedora primary keys checked into `kiwi/keys/`, and request 
 Do not bypass verification to work around a key or repository failure.
 Live repository metadata and updates still change independently of the locked Python toolchain.
 
+Run assembly through `scripts/build.sh`, not the privileged helper directly.
+`scripts/build-linux.sh` invokes the build environment's Python
+and `kiwi-ng` directly through `unshare --mount --propagation private`, with Python bytecode writes disabled.
+Treat distro image assembly as trusted, privileged work; on macOS it runs inside the Fedora VM.
+The private mount namespace isolates mount propagation, not device access.
 Retain `os-prober`, which Fedora GRUB requires as a hard dependency.
 `kiwi/post_bootstrap.sh` sets `GRUB_DISABLE_OS_PROBER=true` in `/etc/default/grub` before system package installation,
 so the `grub2-common` post-transaction hook's `grub2-mkconfig` invocation respects the policy.
 `kiwi/config.sh` reinforces that setting; do not rely on late configuration alone to prevent package-hook probing.
+The helper also exports `GRUB_DISABLE_OS_PROBER=true`.
 Before image configuration, `kiwi/config.sh` requires a successful `findmnt`
 and rejects the known `/var/lib/os-prober/mount` target and its descendants.
 This is a targeted check, not a generic mount sandbox or a guard before every KIWI relabel.
+Do not disable SELinux to force a build through.
 
 ## Build Outputs
 
@@ -132,20 +152,29 @@ Artifacts are written to:
 - `output/x86_64/` on x86 hosts
 - `output/aarch64/` on ARM hosts
 
-On Linux, KIWI builds directly into the architecture directory.
-On macOS, build in a temporary directory under `/opt/kiwi-build` on the builder's Linux filesystem,
-then use `scripts/export-image.sh` to export exactly one QCOW2
-and optional `*.packages` manifests to the host output architecture directory.
+On both hosts, assemble privately as root under `/var/lib/kiwi-build/build.*` on Linux
+(the Fedora guest on macOS), not directly into the checkout or final output directory.
+The root helper creates `/var/lib/kiwi-build` with mode `0700`.
+With SELinux enabled, it establishes a persistent `rpm_var_lib_t` file-context rule using `semanage fcontext`
+and applies it with `restorecon`; it does not replace conflicting local policy.
+Both native Linux and Lima use `/var/cache/kiwi/fedora-<image-version>/<arch>/` on the Linux builder for RPM caching.
+The cache survives individual builds, not deletion of that builder's storage.
+
+Export exactly one QCOW2 and optional `*.packages` manifests through `scripts/export-image.sh` on both hosts.
 Do not export the KIWI build root or intermediate disks.
-The macOS wrapper requires the host architecture output directory to be empty before export; if it is not,
-preserve or move existing artifacts and retry.
-Failed exports retain guest staging for investigation.
-Reject occupied macOS output before starting Lima or building.
+On macOS, keep the Python environment under `/opt/kiwi-build` on the guest filesystem.
+Invoke the same privileged assembly helper through Lima and export directly from `/var/lib/kiwi-build` to host staging;
+do not recursively invoke the build wrapper or publish an intermediate guest export.
+Require the final host architecture directory to be absent or empty and not a symlink on both hosts;
+preserve or move existing artifacts before retrying.
+On macOS, occupied output is rejected before starting Lima.
 Extract exports into private host staging beside the architecture directory and publish only
 after the complete transfer succeeds.
-On failure, remove only that host staging; retain and report the guest staging path for recovery.
-A failed guest cleanup still reports failure even if publication succeeded.
-This keeps privileged image assembly off the shared macOS filesystem while retaining host-visible deliverables.
+On failure, the wrapper removes its temporary host export staging,
+while failed root assembly stages and failed-export source staging are retained and reported for recovery.
+A failed source cleanup still reports failure even if publication succeeded.
+Inspect retained paths before retrying; never recursively remove a root stage while mounts remain.
+Follow the [recovery guidance](troubleshooting.md#ci-build-fails-on-loop-devices-or-mounts) before manual cleanup.
 
 Keep sparse-export changes measurement-driven: compare logical size,
 allocated size and archive bytes in the Fedora builder,
@@ -162,7 +191,9 @@ mise run clean
 
 `clean` deletes default `output/`, `build/`, `.kiwi-*` and top-level QCOW2 files;
 it does not clean a custom output root.
-Preserve compatibility reports under `output/compatibility/` before running it.
+Preserve needed images, manifests, logs,
+recovery state and compatibility reports under `output/compatibility/` before running it.
+`clean` does not recover retained root staging, detach mounts or delete builder-local package caches or Lima disks.
 Recover any retained compatibility work using the [separate recovery procedure](testing.md#results-and-recovery)
 before deleting backing images; destroying `qemu` does not destroy `compat`.
 
