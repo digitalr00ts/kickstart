@@ -35,6 +35,9 @@ What it does:
 - Boot native QEMU with EFI, then wait for SSH and sudo readiness on loopback.
 - Check EFI boot, Fedora, Btrfs root, required packages, running services and absence of failed services.
 - Recheck root/admin password locks without disclosing shadow fields; require `sshd -t` to pass.
+- Require the systemd-managed SSH listener to run `/usr/sbin/sshd -D` without configuration overrides;
+  reject alternate `-f` files, `-o` settings
+  and unknown listener invocation formats rather than inspect a different policy.
 - Check `sshd -T -C` for both admin and root using the guest-visible SSH peer/local addresses and local port,
   including forward-confirmed reverse DNS when `UseDNS` is enabled; require `passwordauthentication no`,
   `kbdinteractiveauthentication no`, `permitrootlogin no`

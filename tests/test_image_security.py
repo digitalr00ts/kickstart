@@ -263,6 +263,147 @@ EXPECTED_SSH_POLICY = {
 }
 
 
+class ListenerSecurityTests(unittest.TestCase):
+    def setUp(self):
+        def run(command, **_kwargs):
+            output = (
+                "4321\n"
+                if command[0] == "/usr/bin/systemctl"
+                else "".join(f"{key} {value}\n" for key, value in {**EXPECTED_SSH_POLICY, "usedns": "no"}.items())
+            )
+            return subprocess.CompletedProcess(command, 0, output)
+
+        self.run = self.enterContext(patch.object(security.subprocess, "run", side_effect=run))
+        self.identity = self.enterContext(patch.object(Path, "samefile", autospec=True, return_value=True))
+        self.cmdline = self.enterContext(
+            patch.object(Path, "read_bytes", autospec=True, return_value=b"/usr/sbin/sshd\0-D\0")
+        )
+
+    def test_hardened_default_listener_checks_systemd_proc_identity_and_contextual_policy(self):
+        for command in (
+            b"/usr/sbin/sshd\0-D\0",
+            b"sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\0",
+            b"sshd: /usr/sbin/sshd -D [listener] 2 of 20-200 startups\0\0\0",
+        ):
+            with self.subTest(command=command):
+                self.run.reset_mock()
+                self.cmdline.return_value = command
+                security.check_ssh("10.0.2.2 45678 10.0.2.15 22")
+                self.identity.assert_called_with(Path("/proc/4321/exe"), "/usr/sbin/sshd")
+                self.cmdline.assert_called_with(Path("/proc/4321/cmdline"))
+                self.assertEqual(
+                    self.run.call_args_list[0],
+                    unittest.mock.call(
+                        ["/usr/bin/systemctl", "show", "--property=MainPID", "--value", "sshd.service"],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    ),
+                )
+                self.assertEqual(len(self.run.call_args_list), 5)
+                for user, call in zip(("admin", "root"), self.run.call_args_list[-2:], strict=True):
+                    self.assertEqual(
+                        call.args[0],
+                        [
+                            "/usr/sbin/sshd",
+                            "-T",
+                            "-C",
+                            f"user={user},addr=10.0.2.2,host=10.0.2.2,laddr=10.0.2.15,lport=22",
+                        ],
+                    )
+
+    def test_listener_overrides_fail_even_when_default_config_is_hardened(self):
+        for options in (
+            [b"-o", b"PasswordAuthentication=yes"],
+            [b"-oPermitRootLogin=yes"],
+            [b"-f", b"/etc/ssh/permissive.conf"],
+            [b"-f/etc/ssh/permissive.conf"],
+            [b"-o", b"Include /etc/ssh/permissive.conf"],
+            [b"-e"],
+        ):
+            argv = [b"/usr/sbin/sshd", b"-D", *options]
+            for command in (
+                b"\0".join(argv) + b"\0",
+                b"sshd: " + b" ".join(argv) + b" [listener] 0 of 10-100 startups\0",
+            ):
+                with self.subTest(command=command):
+                    self.run.reset_mock()
+                    self.cmdline.return_value = command
+                    with self.assertRaisesRegex(ValueError, "Unsupported SSH listener invocation"):
+                        security.check_ssh("10.0.2.2 45678 10.0.2.15 22")
+                    self.assertEqual(self.run.call_count, 1)
+
+    def test_unsupported_listener_reports_requirement_without_disclosing_arguments(self):
+        self.cmdline.return_value = b"/usr/sbin/sshd\0-D\0-f\0/secret-path\0"
+        with (
+            patch.object(security, "check_accounts"),
+            patch.object(sys, "argv", ["verify-security", "10.0.2.2 45678 10.0.2.15 22"]),
+            self.assertRaises(SystemExit) as failure,
+        ):
+            security.main()
+        self.assertIn("Unsupported SSH listener invocation", str(failure.exception))
+        self.assertIn("without overrides (including -f/-o)", str(failure.exception))
+        self.assertNotIn("secret", str(failure.exception))
+        self.assertEqual(self.run.call_count, 1)
+
+    def test_unrecognized_truncated_or_malformed_process_titles_fail_closed(self):
+        for command in (
+            b"",
+            b"\0",
+            b"/usr/sbin/sshd\0-D",
+            b"sshd: [listener]\0",
+            b"sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 start\0",
+            b"sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups -oPasswordAuthentication=yes\0",
+            b"sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\0-oPasswordAuthentication=yes\0",
+            b"sshd: admin [priv]\0",
+            b"/tmp/sshd\0-D\0",
+            b"\xff\0",
+        ):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                self.cmdline.return_value = command
+                security.check_listener()
+
+    def test_invalid_or_absent_main_pid_fails_before_reading_proc(self):
+        for pid in ("", "0\n", "-1", "4321\n1234", "MainPID=4321", "../4321", "\uff14\uff13\uff12\uff11"):
+            with self.subTest(pid=pid), self.assertRaisesRegex(ValueError, "MainPID"):
+                self.run.side_effect = None
+                self.run.return_value = subprocess.CompletedProcess([], 0, pid)
+                security.check_listener()
+            self.identity.assert_not_called()
+            self.cmdline.assert_not_called()
+
+    def test_wrong_executable_fails_before_reading_cmdline(self):
+        self.identity.return_value = False
+        with self.assertRaisesRegex(ValueError, "executable differs"):
+            security.check_listener()
+        self.cmdline.assert_not_called()
+
+    def test_discovery_errors_fail_closed_without_disclosing_process_data(self):
+        for target, error in (
+            (self.run, FileNotFoundError("secret-systemctl")),
+            (self.run, subprocess.CalledProcessError(1, ["systemctl"], stderr="secret-error")),
+            (self.run, subprocess.TimeoutExpired(["systemctl"], 30, stderr="secret-timeout")),
+            (self.identity, FileNotFoundError("secret-exe")),
+            (self.identity, PermissionError("secret-exe")),
+            (self.cmdline, ProcessLookupError("secret-process")),
+            (self.cmdline, PermissionError("secret-cmdline")),
+        ):
+            original = target.side_effect
+            target.side_effect = error
+            with (
+                self.subTest(error=error),
+                patch.object(security, "check_accounts"),
+                patch.object(sys, "argv", ["verify-security", "10.0.2.2 45678 10.0.2.15 22"]),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+                self.assertRaises(SystemExit) as failure,
+            ):
+                security.main()
+            self.assertNotIn("secret", str(failure.exception))
+            target.side_effect = original
+            self.assertEqual(output.getvalue(), "")
+
+
 class GuestSecurityTests(unittest.TestCase):
     def test_password_checks_reject_missing_empty_unlocked_and_duplicate_entries(self):
         for root in ("!", "!!", "*", "!locked-hash"):
@@ -309,8 +450,12 @@ class GuestSecurityTests(unittest.TestCase):
                             key.unlink()
 
     def test_contextual_policy_checks_both_users_and_actual_guest_addresses(self):
-        with patch.object(security, "sshd_config", return_value={**EXPECTED_SSH_POLICY, "usedns": "no"}) as daemon:
+        with (
+            patch.object(security, "check_listener") as listener,
+            patch.object(security, "sshd_config", return_value={**EXPECTED_SSH_POLICY, "usedns": "no"}) as daemon,
+        ):
             security.check_ssh("10.0.2.2 45678 10.0.2.15 22")
+        listener.assert_called_once_with()
         self.assertEqual(
             daemon.call_args_list,
             [
@@ -339,6 +484,7 @@ class GuestSecurityTests(unittest.TestCase):
 
                     with (
                         self.subTest(user=user, key=key, value=value),
+                        patch.object(security, "check_listener"),
                         patch.object(security, "sshd_config", side_effect=config),
                         self.assertRaises(ValueError),
                     ):
@@ -348,6 +494,7 @@ class GuestSecurityTests(unittest.TestCase):
         for address, expected in (("10.0.2.2", "client.example"), ("10.0.2.3", "10.0.2.2")):
             with (
                 self.subTest(address=address),
+                patch.object(security, "check_listener"),
                 patch.object(security, "sshd_config", return_value={**EXPECTED_SSH_POLICY, "usedns": "yes"}) as daemon,
                 patch.object(security.socket, "gethostbyaddr", return_value=("CLIENT.EXAMPLE", [], [])),
                 patch.object(security.socket, "getaddrinfo", return_value=[(2, 1, 6, "", (address, 0))]),
@@ -357,6 +504,7 @@ class GuestSecurityTests(unittest.TestCase):
 
     def test_ipv6_and_failed_dns_resolution_keep_guest_visible_addresses(self):
         with (
+            patch.object(security, "check_listener"),
             patch.object(security, "sshd_config", return_value={**EXPECTED_SSH_POLICY, "usedns": "yes"}) as daemon,
             patch.object(security.socket, "gethostbyaddr", side_effect=OSError),
         ):

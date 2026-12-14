@@ -2,6 +2,7 @@
 
 import ipaddress
 import pwd
+import re
 import socket
 import subprocess
 import sys
@@ -46,6 +47,41 @@ def sshd_config(*args: str) -> dict[str, str]:
     return dict(line.split(None, 1) for line in result.stdout.splitlines() if " " in line)
 
 
+class ListenerError(ValueError):
+    """Report unsupported listener evidence without exposing process arguments."""
+
+
+def check_listener() -> None:
+    """Require the systemd listener to use the default executable and configuration."""
+    result = subprocess.run(
+        ["/usr/bin/systemctl", "show", "--property=MainPID", "--value", "sshd.service"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    pid = result.stdout.strip()
+    if not pid.isascii() or not pid.isdecimal() or int(pid) <= 0:
+        message = "Cannot resolve sshd.service MainPID"
+        raise ListenerError(message)
+    process = Path("/proc") / pid
+    if not (process / "exe").samefile("/usr/sbin/sshd"):
+        message = "SSH listener executable differs from /usr/sbin/sshd"
+        raise ListenerError(message)
+    command = (process / "cmdline").read_bytes()
+    # OpenSSH prepare_proctitle joins saved argv without quoting. Never shlex-split it:
+    # only a complete known default title proves there were no -f/-o overrides.
+    arguments = command.rstrip(b"\0").split(b"\0")
+    default_argv = arguments == [b"/usr/sbin/sshd", b"-D"]
+    default_title = re.fullmatch(
+        rb"sshd: /usr/sbin/sshd -D \[listener\] [0-9]+ of [0-9]+-[0-9]+ startups",
+        arguments[0],
+    )
+    if not command.endswith(b"\0") or not (default_argv or (len(arguments) == 1 and default_title)):
+        message = "Unsupported SSH listener invocation; require /usr/sbin/sshd -D without overrides (including -f/-o)"
+        raise ListenerError(message)
+
+
 def check_ssh(connection: str) -> None:
     """Evaluate Match policy for both users with the guest-visible SSH connection tuple."""
     remote, remote_port, local, local_port = connection.split()
@@ -55,6 +91,7 @@ def check_ssh(connection: str) -> None:
         if not port.isascii() or not port.isdecimal() or not 0 < int(port) <= MAX_PORT:
             message = "Invalid guest SSH connection"
             raise ValueError(message)
+    check_listener()
     sshd_config("-t")
     host = remote
     if sshd_config("-T").get("usedns") == "yes":
@@ -82,6 +119,8 @@ def main() -> None:
             check_baked_keys()
         else:
             check_ssh(connection)
+    except ListenerError as error:
+        sys.exit(str(error))
     except OSError, KeyError, ValueError, subprocess.SubprocessError:
         sys.exit("Base security validation failed; check account locks, baked keys and SSH policy")
 
