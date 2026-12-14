@@ -31,6 +31,22 @@ class ImageWorkflowTests(unittest.TestCase):
         self.assertEqual(build["on"]["push"]["branches"], ["trunk", "develop"])
         self.assertEqual(build["on"]["pull_request"]["branches"], ["trunk"])
 
+    def test_build_path_filters_include_build_dependencies(self):
+        dependencies = {
+            "kiwi/**",
+            "scripts/build.sh",
+            "scripts/build-linux.sh",
+            "scripts/export-image.sh",
+            "pyproject.toml",
+            "uv.lock",
+            "mise.toml",
+            "mise.lock",
+            ".github/workflows/build.yml",
+        }
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                self.assertLessEqual(dependencies, set(self.build["on"][event]["paths"]))
+
     def test_automatic_matrices_cover_both_architectures_but_dispatch_selects_one(self):
         for workflow, job_name in ((self.build, "build"), (self.workflow, "test")):
             with self.subTest(workflow=job_name):
