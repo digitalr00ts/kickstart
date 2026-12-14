@@ -159,3 +159,9 @@ Inspect `losetup --find` and KIWI errors;
 reproduce on a Fedora Linux host or the macOS Fedora Lima builder rather than assuming container privilege is
 sufficient.
 Do not detach unrelated host loop devices to force a build to proceed.
+
+For signature failures or logs reporting skipped OpenPGP/GPG/signature checks,
+retain the stage and inspect repository configuration,
+HTTPS metalink access and the matching Fedora primary key in `kiwi/keys/`.
+Both descriptions enable `rpm-check-signatures` and per-repository `package_gpgcheck` explicitly;
+do not disable verification or substitute an unverified key to obtain an artifact.

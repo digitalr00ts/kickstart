@@ -83,13 +83,21 @@ image:
     - '@alias': fedora-44
       '@priority': '1'
       '@type': rpm-md
+      '@package_gpgcheck': 'true'
+      '@sourcetype': metalink
       source:
-        '@path': https://download.fedoraproject.org/pub/fedora/linux/releases/44/Everything/$basearch/os/
+        '@path': https://mirrors.fedoraproject.org/metalink?repo=fedora-44&arch=$basearch&protocol=https
+        signing:
+          - '@key': this://keys/RPM-GPG-KEY-fedora-44-primary
     - '@alias': fedora-updates
       '@priority': '2'
       '@type': rpm-md
+      '@package_gpgcheck': 'true'
+      '@sourcetype': metalink
       source:
-        '@path': https://download.fedoraproject.org/pub/fedora/linux/updates/44/Everything/$basearch/
+        '@path': https://mirrors.fedoraproject.org/metalink?repo=updates-released-f44&arch=$basearch&protocol=https
+        signing:
+          - '@key': this://keys/RPM-GPG-KEY-fedora-44-primary
   users:
     user:
       '@groups': wheel

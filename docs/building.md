@@ -111,6 +111,12 @@ The wrapper appends the native architecture to that output root.
 Both descriptions use the same minimal package set, EFI/Btrfs layout and shared `kiwi/config.sh` policy.
 Select any other version only after adding a matching image description, not just a version argument.
 
+Both image descriptions explicitly enable RPM signature verification and per-repository package GPG checks,
+use release-specific Fedora primary keys checked into `kiwi/keys/`, and request HTTPS-only mirrors through metalinks.
+
+Do not bypass verification to work around a key or repository failure.
+Live repository metadata and updates still change independently of the locked Python toolchain.
+
 ## Build Outputs
 
 Artifacts are written to:

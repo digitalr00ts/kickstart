@@ -1,8 +1,13 @@
 """Check declared image account and package policy without building an image."""
 
+import base64
 import contextlib
+import copy
+import hashlib
 import importlib.util
 import io
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,6 +15,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
@@ -19,7 +25,87 @@ security = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(security)
 
 
+# Compare fingerprints with https://fedoraproject.org/security/ before replacing keys.
+# Exported from https://fedoraproject.org/fedora.gpg; SHA-256 also pins certifications.
+FEDORA_KEYS = {
+    "44": (
+        "36F612DCF27F7D1A48A835E4DBFCF71C6D9F90A6",
+        "93642aec521a1e5e96dd715f7ae0ec0850ebc9de09a94ce03cae5263f26cc18a",
+    ),
+    "45": (
+        "4F50A6114CD5C6976A7F1179655A4B02F577861E",
+        "846912c73a910dab32da8ef0c0d68cb89d11ff514f598d2d1dd96d04d58b2425",
+    ),
+}
+
+
 class ImageSecurityTests(unittest.TestCase):
+    def assert_repository_security(self, image, release):
+        preferences = [item for item in image["preferences"] if "@profiles" not in item]
+        self.assertEqual(len(preferences), 1)
+        self.assertEqual(preferences[0]["rpm-check-signatures"], "true")
+        repositories = image["repository"]
+        self.assertEqual([repo["@alias"] for repo in repositories], [f"fedora-{release}", "fedora-updates"])
+        for repo, expected in zip(repositories, (f"fedora-{release}", f"updates-released-f{release}"), strict=True):
+            self.assertEqual(repo["@package_gpgcheck"], "true")
+            self.assertEqual(repo["@sourcetype"], "metalink")
+            source = repo["source"]
+            url = urlsplit(source["@path"])
+            self.assertEqual((url.scheme, url.netloc, url.path), ("https", "mirrors.fedoraproject.org", "/metalink"))
+            self.assertFalse(url.fragment)
+            self.assertEqual(parse_qs(url.query), {"repo": [expected], "arch": ["$basearch"], "protocol": ["https"]})
+            self.assertEqual(source["signing"], [{"@key": f"this://keys/RPM-GPG-KEY-fedora-{release}-primary"}])
+
+    def test_repositories_enforce_signatures_with_release_specific_keys_and_https_metalinks(self):
+        for release in FEDORA_KEYS:
+            with self.subTest(release=release):
+                image = yaml.safe_load((ROOT / f"kiwi/fedora-{release}.kiwi").read_text())["image"]
+                self.assert_repository_security(image, release)
+
+    def test_repository_policy_rejects_signature_bypasses_and_wrong_keys(self):
+        for release in FEDORA_KEYS:
+            image = yaml.safe_load((ROOT / f"kiwi/fedora-{release}.kiwi").read_text())["image"]
+            for index in range(2):
+                for value in (None, "false"):
+                    changed = copy.deepcopy(image)
+                    if value is None:
+                        del changed["repository"][index]["@package_gpgcheck"]
+                    else:
+                        changed["repository"][index]["@package_gpgcheck"] = value
+                    with (
+                        self.subTest(release=release, index=index, value=value),
+                        self.assertRaises((AssertionError, KeyError)),
+                    ):
+                        self.assert_repository_security(changed, release)
+                for signing in ([], [{"@key": "this://keys/untrusted"}], [{"@key": "https://example.org/key"}]):
+                    changed = copy.deepcopy(image)
+                    changed["repository"][index]["source"]["signing"] = signing
+                    with self.subTest(release=release, index=index, signing=signing), self.assertRaises(AssertionError):
+                        self.assert_repository_security(changed, release)
+            changed = copy.deepcopy(image)
+            changed["preferences"][0]["rpm-check-signatures"] = "false"
+            with self.subTest(release=release, global_check=False), self.assertRaises(AssertionError):
+                self.assert_repository_security(changed, release)
+
+    def test_vendored_public_keys_match_authoritative_fingerprints_and_complete_key_pins(self):
+        for release, (fingerprint, digest) in FEDORA_KEYS.items():
+            with self.subTest(release=release):
+                key = (ROOT / f"kiwi/keys/RPM-GPG-KEY-fedora-{release}-primary").read_bytes()
+                self.assertEqual(hashlib.sha256(key).hexdigest(), digest)
+                lines = key.decode("ascii").splitlines()
+                self.assertEqual(lines[0], "-----BEGIN PGP PUBLIC KEY BLOCK-----")
+                self.assertEqual(lines[-1], "-----END PGP PUBLIC KEY BLOCK-----")
+                packet = base64.b64decode(
+                    "".join(line for line in lines[2:-1] if not line.startswith("=")), validate=True
+                )
+                # GnuPG exports these v4 public-key packets with a two-octet old-format length.
+                self.assertEqual(packet[0], 0x99)
+                length = int.from_bytes(packet[1:3], "big")
+                self.assertEqual(packet[3], 4)
+                self.assertEqual(
+                    hashlib.sha1(packet[: length + 3], usedforsecurity=False).hexdigest().upper(), fingerprint
+                )
+
     def test_admin_password_is_declared_locked(self):
         for path in sorted((ROOT / "kiwi").glob("fedora-*.kiwi")):
             with self.subTest(description=path.name):
@@ -37,6 +123,76 @@ class ImageSecurityTests(unittest.TestCase):
                     for package in group.get("package", [])
                 }
                 self.assertTrue({"openssh-server", "NetworkManager", "firewalld", "sudo", "python3"} <= packages)
+
+
+class PackageSignatureTests(unittest.TestCase):
+    def test_rpm_rejects_wrong_key_unsigned_and_tampered_packages(self):
+        """Opt in with KICKSTART_TEST_RPM_44/45 pointing to authentic signed RPMs.
+
+        Use isolated RPM databases and copies; never install packages or touch the host RPM database.
+        This tests RPM trust, not a KIWI/DNF transaction or an image build.
+        """
+        fixtures = {
+            release: os.environ[f"KICKSTART_TEST_RPM_{release}"]
+            for release in FEDORA_KEYS
+            if os.environ.get(f"KICKSTART_TEST_RPM_{release}")
+        }
+        rpmkeys_command = shutil.which("rpmkeys")
+        rpmsign_command = shutil.which("rpmsign")
+        if not fixtures or not rpmkeys_command:
+            self.skipTest("Set KICKSTART_TEST_RPM_44/45 and provide rpmkeys for real signature rejection tests")
+        for release, fixture in fixtures.items():
+            with self.subTest(release=release), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+
+                def rpmkeys(database, *args, directory=directory):
+                    return subprocess.run(  # noqa: S603 - fixed executable and argument list; no shell
+                        [
+                            rpmkeys_command,
+                            "--dbpath",
+                            str(directory / database),
+                            "--define",
+                            "_pkgverify_level signature",
+                            *args,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=30,
+                    )
+
+                key = ROOT / f"kiwi/keys/RPM-GPG-KEY-fedora-{release}-primary"
+                other = "45" if release == "44" else "44"
+                self.assertEqual(rpmkeys("trusted", "--import", str(key)).returncode, 0)
+                self.assertEqual(
+                    rpmkeys(
+                        "wrong", "--import", str(ROOT / f"kiwi/keys/RPM-GPG-KEY-fedora-{other}-primary")
+                    ).returncode,
+                    0,
+                )
+                signed = directory / "signed.rpm"
+                shutil.copyfile(fixture, signed)
+                valid = rpmkeys("trusted", "--checksig", "--verbose", str(signed))
+                self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+                self.assertNotEqual(rpmkeys("wrong", "--checksig", str(signed)).returncode, 0)
+
+                tampered = directory / "tampered.rpm"
+                data = bytearray(signed.read_bytes())
+                data[-1] ^= 1
+                tampered.write_bytes(data)
+                self.assertNotEqual(rpmkeys("trusted", "--checksig", str(tampered)).returncode, 0)
+                with self.subTest(case="unsigned"):
+                    if not rpmsign_command:
+                        self.skipTest("Provide rpmsign to strip signatures from a disposable RPM copy")
+                    unsigned = directory / "unsigned.rpm"
+                    shutil.copyfile(signed, unsigned)
+                    subprocess.run(  # noqa: S603 - fixed executable and argument list; no shell
+                        [rpmsign_command, "--delsign", str(unsigned)],
+                        check=True,
+                        capture_output=True,
+                        timeout=30,
+                    )
+                    self.assertNotEqual(rpmkeys("trusted", "--checksig", str(unsigned)).returncode, 0)
 
 
 class GuestSecurityTests(unittest.TestCase):
