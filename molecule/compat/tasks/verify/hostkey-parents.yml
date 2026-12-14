@@ -1,0 +1,22 @@
+---
+- name: Inspect every host-key ancestor without following symlinks
+  ansible.builtin.stat:
+    # Build lexical prefixes, not realpaths, so intermediate symlinks remain visible.
+    # ansible-lint cannot evaluate slices indexed by runtime loop values.
+    path: "{{ compat_hostkey_parts[:item] | join('/') or '/' }}"  # noqa: jinja[invalid]
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  vars:
+    compat_hostkey_parts: "{{ compat_hostkey_path | ansible.builtin.split('/') }}"
+  loop: '{{ range(1, compat_hostkey_parts | length) | list }}'
+  register: compat_hostkey_parents
+
+- name: Reject symlinked host-key parents
+  ansible.builtin.assert:
+    that: not (item.stat.islnk | default(false))
+    fail_msg: Symlinked host-key parent
+  loop: '{{ compat_hostkey_parents.results }}'
+  loop_control:
+    label: "{{ item.stat.path | default('missing parent') }}"

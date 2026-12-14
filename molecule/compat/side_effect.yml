@@ -4,6 +4,9 @@
   gather_facts: false
   become: true
   tasks:
+    - name: Validate initialized active AIDE database
+      ansible.builtin.include_tasks: tasks/verify/aide.yml
+
     - name: Checksum initialized active AIDE database
       ansible.builtin.stat:
         path: /var/lib/aide/aide.db.gz

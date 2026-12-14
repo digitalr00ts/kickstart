@@ -1,0 +1,81 @@
+---
+- name: Enumerate persisted sysctl configuration in application order
+  ansible.builtin.command:
+    argv:
+      - /usr/lib/systemd/systemd-sysctl
+      - --cat-config
+    expand_argument_vars: false
+  register: compat_persisted_sysctl
+  changed_when: false
+  timeout: 300
+
+- name: Select uncommented persisted core pattern lines
+  ansible.builtin.set_fact:
+    compat_persisted_core_lines: >-
+      {{ compat_persisted_sysctl.stdout.splitlines() | map('trim')
+         | reject('match', '^[#;]') | select('search', 'core_pattern') | list }}
+
+
+- name: Reject unsupported persisted core pattern syntax
+  ansible.builtin.assert:
+    that: item is match('-?kernel[./]core_pattern\s*=\s*(.*)\Z')
+    fail_msg: Unsupported persisted core_pattern syntax
+  loop: '{{ compat_persisted_core_lines }}'
+
+- name: Require a persisted core pattern assignment
+  ansible.builtin.assert:
+    that: compat_persisted_core_lines | length > 0
+    fail_msg: Missing persisted core_pattern
+
+- name: Require the final persisted core pattern to disable dumps
+  ansible.builtin.assert:
+    that: (compat_persisted_core_lines | last).split('=', 1)[1] | trim == '|/bin/false'
+    fail_msg: Conflicting final persisted core_pattern
+
+- name: Discover included PAM limits configuration
+  ansible.builtin.find:
+    paths: /etc/security/limits.d
+    patterns: '*.conf'
+    file_type: any
+    hidden: true
+    recurse: false
+  register: compat_persisted_limit_files
+
+- name: Require complete PAM limits discovery
+  ansible.builtin.assert:
+    that: compat_persisted_limit_files.skipped_paths | length == 0
+    fail_msg: Cannot enumerate persisted core limit files
+
+- name: Read main and sorted included PAM limits configuration
+  ansible.builtin.slurp:
+    src: '{{ item }}'
+  loop: >-
+    {{ ['/etc/security/limits.conf']
+       + (compat_persisted_limit_files.files | map(attribute='path') | sort | list) }}
+  register: compat_persisted_limits
+
+- name: Tokenize uncommented PAM limits records in file order
+  ansible.builtin.set_fact:
+    compat_persisted_limit_records: >-
+      {{ compat_persisted_limits.results | map(attribute='content') | map('b64decode')
+         | map('regex_findall', '[^\r\n]+') | flatten
+         | map('regex_replace', '#.*', '') | map('lower') | map('regex_findall', '\S+')
+         | reject('equalto', []) | list }}
+
+- name: Reject exemptions and malformed or conflicting PAM core limits
+  ansible.builtin.assert:
+    that:
+      - item | length != 2 or not item[1].startswith('-')
+      - "'core' not in item or item | length == 4"
+      - "'core' not in item or item[2] == 'core'"
+      - "'core' not in item or item[1] in ['soft', 'hard', '-']"
+      - "'core' not in item or item[3] == '0'"
+    fail_msg: Invalid PAM core limit policy (exemption, malformed record or nonzero/conflicting limit)
+  loop: '{{ compat_persisted_limit_records }}'
+
+- name: Require explicit wildcard hard core limit
+  ansible.builtin.assert:
+    that: >-
+      ['*', 'hard', 'core', '0'] in compat_persisted_limit_records
+      or ['*', '-', 'core', '0'] in compat_persisted_limit_records
+    fail_msg: Missing wildcard hard core limit

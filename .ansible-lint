@@ -1,4 +1,3 @@
 ---
 kinds:
   - tasks: molecule/default/verify-common.yml
-  - tasks: molecule/compat/verify-outcomes.yml

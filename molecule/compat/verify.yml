@@ -15,7 +15,7 @@
   become: true
   tasks:
     - name: Check collection outcomes
-      ansible.builtin.include_tasks: verify-outcomes.yml
+      ansible.builtin.include_tasks: tasks/verify/outcomes.yml
 
     - name: Gather native guest architecture
       ansible.builtin.setup:

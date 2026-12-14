@@ -1,0 +1,83 @@
+---
+- name: Enumerate effective SSH host keys
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -T]
+  register: compat_hostkeys_sshd
+  changed_when: false
+  timeout: 300
+
+- name: Select configured private host-key paths
+  ansible.builtin.set_fact:
+    compat_hostkeys_configured: >-
+      {{ compat_hostkeys_sshd.stdout_lines | select('match', '^hostkey ')
+         | map('regex_replace', '^hostkey\s+', '') | list }}
+
+- name: Require effective HostKey paths
+  ansible.builtin.assert:
+    that: compat_hostkeys_configured | length > 0
+    fail_msg: Missing effective HostKey paths
+
+- name: Require supported effective HostKey paths
+  ansible.builtin.assert:
+    that:
+      - item is match('^/')
+      - item is not search('[%$*?]')
+    fail_msg: Unsupported effective HostKey path
+  loop: '{{ compat_hostkeys_configured }}'
+
+- name: Discover private host keys including symlinks
+  ansible.builtin.find:
+    paths: /etc/ssh
+    patterns: ssh_host_*_key
+    file_type: any
+    recurse: false
+    follow: false
+    hidden: true
+    get_checksum: false
+  register: compat_hostkeys_found
+
+- name: Require complete private host-key discovery
+  ansible.builtin.assert:
+    that: compat_hostkeys_found.skipped_paths | length == 0
+    fail_msg: Incomplete private host-key discovery
+
+- name: Combine lexical private host-key paths without resolving symlinks
+  ansible.builtin.set_fact:
+    # Remove only '.' and empty components, retaining '..' so symlink ancestors cannot disappear.
+    compat_hostkeys_paths: >-
+      {{ (compat_hostkeys_configured + (compat_hostkeys_found.files | map(attribute='path') | list))
+         | unique(case_sensitive=true)
+         | map('regex_replace', '/\.(?=/|$)', '')
+         | map('regex_replace', '/+', '/')
+         | map('regex_replace', '/$', '')
+         | map('regex_replace', '^$', '/') | list }}
+
+- name: Verify every private host-key parent without following symlinks
+  ansible.builtin.include_tasks: hostkey-parents.yml
+  loop: '{{ compat_hostkeys_paths }}'
+  loop_control:
+    loop_var: compat_hostkey_path
+
+- name: Inspect private host keys without reading their contents
+  ansible.builtin.stat:
+    path: '{{ item }}'
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop: '{{ compat_hostkeys_paths }}'
+  register: compat_hostkeys_metadata
+
+- name: Require regular root-owned private host keys with mode 0600
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isreg | default(false)
+      - not (item.stat.islnk | default(false))
+      - item.stat.uid | default(-1) == 0
+      - item.stat.gid | default(-1) == 0
+      - item.stat.mode | default('') == '0600'
+    fail_msg: Private host key must be regular, not a symlink, and root:root mode 0600
+  loop: '{{ compat_hostkeys_metadata.results }}'
+  loop_control:
+    label: '{{ item.item }}'

@@ -1,0 +1,69 @@
+---
+- name: Parse sudoers with isolated native converter configuration
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/cvtsudoers
+      - -c
+      - /dev/null
+      - -f
+      - json
+      - -s
+      - aliases,privileges
+      - /etc/sudoers
+    expand_argument_vars: false
+  register: compat_sudo_conversion
+  changed_when: false
+  timeout: 300
+
+- name: Decode native sudo policy JSON
+  ansible.builtin.set_fact:
+    compat_sudo_document: '{{ compat_sudo_conversion.stdout | from_json }}'
+
+- name: Require sudo policy JSON mapping
+  ansible.builtin.assert:
+    that: compat_sudo_document is mapping
+    fail_msg: Invalid sudo policy JSON
+
+- name: Require sudo Defaults array
+  ansible.builtin.assert:
+    that:
+      - compat_sudo_defaults is sequence and compat_sudo_defaults is not string and compat_sudo_defaults is not mapping
+    fail_msg: Invalid sudo Defaults array
+  vars:
+    compat_sudo_defaults: '{{ compat_sudo_document.Defaults | default([]) }}'
+
+- name: Require sudo Defaults entries
+  ansible.builtin.assert:
+    that:
+      - item is mapping
+      - item.Options is defined
+      - item.Options is sequence and item.Options is not string and item.Options is not mapping
+    fail_msg: Invalid sudo Defaults entry
+  loop: '{{ compat_sudo_document.Defaults | default([]) }}'
+
+- name: Validate sudo option mappings and protected settings
+  ansible.builtin.assert:
+    that:
+      - item.1 is mapping
+      - not compat_sudo_protected or 'Binding' not in item.0
+      - not compat_sudo_protected or item.1 | length == 1
+      - "'use_pty' not in item.1 or item.1.use_pty is sameas true"
+      - "'env_reset' not in item.1 or item.1.env_reset is sameas true"
+      - "'timestamp_timeout' not in item.1 or (item.1.timestamp_timeout is string and item.1.timestamp_timeout == '15')"
+    fail_msg: >-
+      {{ 'Invalid sudo Defaults option' if item.1 is not mapping else 'Conflicting or scoped sudo hardening Defaults' }}
+  vars:
+    compat_sudo_protected: "{{ 'use_pty' in item.1 or 'env_reset' in item.1 or 'timestamp_timeout' in item.1 }}"
+  loop: "{{ compat_sudo_document.Defaults | default([]) | subelements('Options') }}"
+
+
+- name: Require explicit global sudo hardening Defaults
+  ansible.builtin.assert:
+    that:
+      - "'use_pty' in compat_sudo_settings"
+      - "'env_reset' in compat_sudo_settings"
+      - "'timestamp_timeout' in compat_sudo_settings"
+    fail_msg: Missing sudo hardening Defaults
+  vars:
+    compat_sudo_settings: >-
+      {{ compat_sudo_document.Defaults | default([]) | map(attribute='Options') | flatten(levels=1) | combine }}

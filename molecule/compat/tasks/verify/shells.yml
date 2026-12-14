@@ -1,0 +1,57 @@
+---
+- name: Look up shell policy accounts
+  ansible.builtin.getent:
+    database: passwd
+    key: '{{ item }}'
+    fail_key: false
+  loop: [admin, root]
+  register: compat_shell_accounts
+
+- name: Require supported shell policy accounts
+  ansible.builtin.assert:
+    that:
+      - compat_shell_account is sequence and compat_shell_account is not string
+      - compat_shell_account | length == 6
+      - compat_shell_account[4] is string and compat_shell_account[4] is match('^/')
+      - compat_shell_account[5] in ['/bin/bash', '/usr/bin/bash']
+    fail_msg: 'Missing or unsupported shell policy account: {{ item.item }}'
+  vars:
+    compat_shell_account: '{{ item.ansible_facts.getent_passwd[item.item] }}'
+  loop: '{{ compat_shell_accounts.results }}'
+  loop_control:
+    label: '{{ item.item }}'
+
+- name: Probe effective interactive Bash policy through PAM
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/runuser
+      - -u
+      - '{{ item.0.item }}'
+      - --
+      - /usr/bin/env
+      - -i
+      - HOME={{ item.0.ansible_facts.getent_passwd[item.0.item][4] }}
+      - USER={{ item.0.item }}
+      - LOGNAME={{ item.0.item }}
+      - PATH=/usr/bin:/bin
+      - /bin/bash
+      - '{{ item.1 }}'
+      # PAM wildcard limits apply to admin, not root.
+      - "{{ 'umask; ulimit -Hc' if item.0.item == 'admin' else 'umask' }}"
+    expand_argument_vars: false
+  loop: "{{ compat_shell_accounts.results | product(['-ic', '-lic']) | list }}"
+  loop_control:
+    label: '{{ item.0.item }} {{ item.1 }}'
+  register: compat_shell_probes
+  changed_when: false
+  timeout: 300
+
+- name: Require exact effective shell umask and admin hard core limit
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout.split() == (['0027', '0'] if item.item.0.item == 'admin' else ['0027'])
+    fail_msg: Effective {{ item.item.0.item }} shell umask/core limit differs from policy ({{ item.item.1 }})
+  loop: '{{ compat_shell_probes.results }}'
+  loop_control:
+    label: '{{ item.item.0.item }} {{ item.item.1 }}'

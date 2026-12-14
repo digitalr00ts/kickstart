@@ -53,7 +53,7 @@
       - -p
       - '{{ ansible_port | string }}'
       - admin@127.0.0.1
-      - test "$(id -un)" = admin && sudo -n id -un
+      - test "$(id -un)" = admin && test "$(umask)" = 0027 && sudo -n id -un
   delegate_to: localhost
   become: false
   changed_when: false
@@ -98,50 +98,46 @@
   timeout: 60
 
 - name: Read live core dump policy
-  ansible.builtin.command: sysctl -n kernel.core_pattern
+  ansible.builtin.slurp:
+    src: /proc/sys/kernel/core_pattern
   register: core_pattern
-  changed_when: false
 
 - name: Assert live core dumps are disabled
   ansible.builtin.assert:
-    that: core_pattern.stdout | trim == '|/bin/false'
+    that: core_pattern.content | b64decode | trim == '|/bin/false'
 
-- name: Read persisted hardening configuration
-  ansible.builtin.slurp:
-    src: '{{ item }}'
-  loop:
-    - /etc/sysctl.conf
-    - /etc/sudoers
-    - /etc/security/limits.conf
-    - /etc/profile
-    - /etc/bashrc
-  register: hardening_files
+- name: Verify global sudo hardening without repair
+  ansible.builtin.include_tasks: sudo.yml
 
-- name: Assert persisted hardening settings
-  ansible.builtin.assert:
-    that:
-      - (hardening_files.results[0].content | b64decode) is regex('(?m)^kernel\.core_pattern\s*=\s*\|/bin/false\s*$')
-      - (hardening_files.results[1].content | b64decode) is regex('(?m)^Defaults\s+use_pty\s*$')
-      - (hardening_files.results[1].content | b64decode) is regex('(?m)^Defaults\s+env_reset\s*$')
-      - (hardening_files.results[1].content | b64decode) is regex('(?m)^Defaults\s+timestamp_timeout=15\s*$')
-      - (hardening_files.results[2].content | b64decode) is regex('(?m)^\*\s+hard\s+core\s+0\s*$')
-      - (hardening_files.results[3].content | b64decode) is regex('(?m)^umask 0027\s*$')
-      - (hardening_files.results[4].content | b64decode) is regex('(?m)^umask 0027\s*$')
+- name: Verify persisted sysctl and core limits without repair
+  ansible.builtin.include_tasks: persisted.yml
+
+- name: Verify effective shell policy without repair
+  ansible.builtin.include_tasks: shells.yml
+
+- name: Verify all private host keys without repair
+  ansible.builtin.include_tasks: hostkeys.yml
 
 - name: Inspect protected paths
   ansible.builtin.stat:
     path: '{{ item.path }}'
+    follow: false
     get_checksum: false
+    get_mime: false
+    get_attributes: false
   loop:
-    - {path: /etc/ssh, mode: '0755'}
-    - {path: /etc/shadow, mode: '0000'}
-    - {path: /etc/sudoers, mode: '0440'}
+    - {path: /etc/ssh, type: directory, mode: '0755'}
+    - {path: /etc/shadow, type: file, mode: '0000'}
+    - {path: /etc/sudoers, type: file, mode: '0440'}
   register: protected_paths
 
 - name: Assert protected ownership and permissions
   ansible.builtin.assert:
     that:
       - item.stat.exists
+      - not (item.stat.islnk | default(false))
+      - item.item.type != 'directory' or item.stat.isdir | default(false)
+      - item.item.type != 'file' or item.stat.isreg | default(false)
       - item.stat.uid == 0
       - item.stat.gid == 0
       - item.stat.mode == item.item.mode
@@ -149,27 +145,8 @@
   loop_control:
     label: '{{ item.item.path }}'
 
-- name: Find private SSH host keys
-  ansible.builtin.find:
-    paths: /etc/ssh
-    patterns: ssh_host_*_key
-    file_type: file
-    recurse: false
-  register: private_hostkeys
-
-- name: Require private host keys
-  ansible.builtin.assert:
-    that: private_hostkeys.matched > 0
-
-- name: Assert private host key ownership and permissions
-  ansible.builtin.assert:
-    that:
-      - item.uid == 0
-      - item.gid == 0
-      - item.mode == '0600'
-  loop: '{{ private_hostkeys.files }}'
-  loop_control:
-    label: '{{ item.path }}'
+- name: Validate active AIDE database after second converge
+  ansible.builtin.include_tasks: aide.yml
 
 - name: Checksum active AIDE database after second converge
   ansible.builtin.stat:

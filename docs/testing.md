@@ -178,15 +178,34 @@ Require the following sequence and acceptance gates:
    Inject only transient test identity and test-only sudo; keep deployment credentials outside published artifacts.
 2. Run shared non-repairing base verification before any role converge.
    Fail on missing base prerequisites; never let collection tasks repair an invalid base.
-3. Converge only the selected role, snapshot the initialized active AIDE database SHA256,
-   then converge again through Molecule idempotence and require zero changes.
+3. Converge only the selected role, require AIDE to read the active database successfully, then snapshot its SHA256.
+   Use the shared `aide --list` task (AIDE 0.19+) to parse the database without scanning the filesystem.
+   Discard the listing, retain error diagnostics and require exit status `0`.
+   Converge again through Molecule idempotence and require zero changes.
 4. Reset the cached connection and rerun shared base verification after converge.
    Check locked passwords and connection-specific effective SSH policy for admin and root, including `Match` behavior:
    password and keyboard-interactive authentication and root login disabled, public-key authentication retained.
-5. Require fresh independent, non-multiplexed admin SSH with test-only sudo and an actual SFTP file transfer.
+5. Require fresh independent, non-multiplexed admin SSH with noninteractive umask `0027`,
+   test-only sudo and an actual SFTP file transfer.
    Assert role packages, enabled/running chronyd and rsyslog, live core-dump sysctl policy, persisted hardening,
    protected ownership/modes and private host-key permissions.
-   Require the active AIDE database checksum to match the pre-idempotence snapshot.
+   Parse sudoers and its includes with `cvtsudoers` from Fedora's existing `sudo` package,
+   using JSON output and an isolated converter configuration; fail if the tool is missing or conversion fails.
+   Require the three global sudo hardening settings and reject conflicting values or scoped overrides.
+   Keep lifecycle playbooks at the scenario root and included task fragments under `molecule/compat/tasks/verify/`.
+   Decode and validate that structured policy with native Ansible tasks in `sudo.yml`.
+   Use `persisted.yml` to validate ordered sysctl assignments and read all PAM core-limit records;
+   require the final core pattern and an explicit wildcard hard-zero limit.
+   Match PAM's case-insensitive limit items/types and reject malformed records,
+   conflicting values and no-limit exemptions.
+   Use `getent`, command argument loops and assertions in `shells.yml` to check effective login/non-login Bash umasks
+   for admin and root and the admin hard core limit, preserving PAM through `runuser`.
+   Use `find`, `stat` and assertions in `hostkeys.yml` to check discovered and configured private host-key paths;
+   reject skipped discovery paths, symlinked keys or parent directories and require root ownership and mode `0600`.
+   Inspect protected paths without following links or reading file contents;
+   require `/etc/ssh` to be a directory and `/etc/shadow` and `/etc/sudoers` to be regular files.
+   Require a successful active AIDE database read again,
+   then require its checksum to match the pre-idempotence snapshot.
 6. Stop the guest with supervisor-confirmed shutdown before removing private state.
    Rehash the complete source image in the wrapper's finalization path, including failures;
    require unchanged SHA256 and successful cleanup as well as base, role and test success for an overall pass.
@@ -233,6 +252,10 @@ If destruction cannot confirm guest shutdown, retain all private state and the p
 follow the [recovery guide](troubleshooting.md) rather than deleting a potentially live disk.
 
 ## Helper Regression Tests
+
+Batch shell and host-key failure fixtures into bounded local plays to reduce Ansible process startup overhead.
+Keep fixture state isolated, check every expected outcome, and retain the real finder/stat and Bash startup checks.
+These shims do not establish real guest PAM, SELinux or SSH behavior.
 
 Run checks that do not require a built image or a running guest:
 

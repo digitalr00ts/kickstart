@@ -1,0 +1,10 @@
+---
+- name: Validate active AIDE database without scanning the filesystem
+  # Discard the database listing without buffering it in Ansible; preserve stderr diagnostics.
+  ansible.builtin.shell: >-
+    /usr/sbin/aide --list
+    --config=/etc/aide.conf
+    --before=database_in=file:/var/lib/aide/aide.db.gz
+    > /dev/null
+  changed_when: false
+  timeout: 360
