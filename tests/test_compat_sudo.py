@@ -11,9 +11,9 @@ from pathlib import Path
 
 import yaml
 
-import test_compat_molecule as harness
+from ansible_helpers import COMPAT, expected_outcome, run_ansible
 
-TASKS = harness.COMPAT / "tasks/verify/sudo.yml"
+TASKS = COMPAT / "tasks/verify/sudo.yml"
 POLICY = {"use_pty": True, "env_reset": True, "timestamp_timeout": "15"}
 ARGV = ["/usr/bin/cvtsudoers", "-c", "/dev/null", "-f", "json", "-s", "aliases,privileges", "/etc/sudoers"]
 
@@ -25,8 +25,6 @@ def document(options=None):
 
 
 class SudoTests(unittest.TestCase):
-    run_ansible = harness.CompatibilityTests.run_ansible
-
     def run_fixtures(self, fixtures):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -57,42 +55,18 @@ class SudoTests(unittest.TestCase):
                 include = directory / f"verify-{index}.yml"
                 include.write_text(yaml.safe_dump(shared))
                 plays.extend(
-                    [
-                        {
-                            "name": f"Reset fixture {index} outcome",
-                            "ansible.builtin.set_fact": {"sudo_fixture_passed": False},
-                        },
-                        {
-                            "name": f"Exercise fixture {index}",
-                            "environment": {"SUDO_OUTPUT": str(source), "SUDO_RC": str(status or 0)},
-                            "block": [
-                                {"name": "Execute actual sudo tasks", "ansible.builtin.include_tasks": str(include)},
-                                {
-                                    "name": "Record acceptance",
-                                    "ansible.builtin.set_fact": {"sudo_fixture_passed": True},
-                                },
-                            ],
-                            "rescue": [
-                                {
-                                    "name": "Require expected rejection diagnostic",
-                                    "ansible.builtin.assert": {
-                                        "that": [
-                                            "not " + str(valid).lower(),
-                                            f"{diagnostic!r} in (ansible_failed_result | string)",
-                                        ]
-                                    },
-                                }
-                            ],
-                        },
-                        {
-                            "name": "Require fixture outcome",
-                            "ansible.builtin.assert": {"that": f"sudo_fixture_passed == {str(valid).lower()}"},
-                        },
-                        {
-                            "name": "Count exercised fixtures",
-                            "ansible.builtin.set_fact": {"sudo_fixture_count": "{{ sudo_fixture_count + 1 }}"},
-                        },
-                    ]
+                    expected_outcome(
+                        f"Exercise fixture {index}",
+                        [{"name": "Execute actual sudo tasks", "ansible.builtin.include_tasks": str(include)}],
+                        error=None if valid else diagnostic,
+                        environment={"SUDO_OUTPUT": str(source), "SUDO_RC": str(status or 0)},
+                    )
+                )
+                plays.append(
+                    {
+                        "name": "Count exercised fixtures",
+                        "ansible.builtin.set_fact": {"sudo_fixture_count": "{{ sudo_fixture_count + 1 }}"},
+                    }
                 )
             plays.append(
                 {
@@ -102,7 +76,7 @@ class SudoTests(unittest.TestCase):
             )
             playbook = directory / "check.yml"
             playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": plays}]))
-            completed = self.run_ansible(directory, playbook)
+            completed = run_ansible(directory, playbook)
             details = completed.stdout + completed.stderr
             self.assertEqual(completed.returncode, 0, details)
             self.assertRegex(details, r"changed=0\s+unreachable=0\s+failed=0")

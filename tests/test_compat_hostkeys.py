@@ -11,9 +11,9 @@ from pathlib import Path
 
 import yaml
 
-import test_compat_molecule
+from ansible_helpers import COMPAT, run_ansible
 
-VERIFY = Path(__file__).resolve().parents[1] / "molecule/compat/tasks/verify"
+VERIFY = COMPAT / "tasks/verify"
 BATCH_SIZE = 3
 
 
@@ -251,7 +251,7 @@ class HostkeyTests(unittest.TestCase):
             )
         playbook = directory / f"play-{offset}.yml"
         playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": tasks}]))
-        completed = test_compat_molecule.CompatibilityTests.run_ansible(self, directory, playbook)
+        completed = run_ansible(directory, playbook)
         for root, before in snapshots:
             self.assertEqual(self.snapshot(root), before, str(root))
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
@@ -331,7 +331,7 @@ class HostkeyTests(unittest.TestCase):
                     ]
                 )
             )
-            completed = test_compat_molecule.CompatibilityTests.run_ansible(self, directory, playbook)
+            completed = run_ansible(directory, playbook)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             self.assertIn("changed=0", completed.stdout)
 

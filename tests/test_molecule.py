@@ -1,9 +1,7 @@
 """Validate Molecule contracts against its installed schema, without booting a VM."""
 
 import json
-import os
 import shlex
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -14,6 +12,8 @@ from unittest.mock import PropertyMock, patch
 import yaml
 from molecule.config import Config
 from molecule.model.schema_v3 import validate
+
+from ansible_helpers import run_ansible
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = ROOT / "molecule/default"
@@ -119,30 +119,14 @@ class MoleculeTests(unittest.TestCase):
                         ]
                     )
                 )
-                config = directory / "ansible.cfg"
-                config.write_text("[defaults]\nretry_files_enabled = False\n")
-                result = subprocess.run(  # noqa: S603
-                    [
-                        sys.executable,
-                        "-c",
-                        "from ansible.cli.playbook import main; main()",
-                        "-i",
-                        "localhost,",
-                        str(playbook),
-                    ],
-                    cwd=directory,
-                    env={
-                        **os.environ,
-                        "ANSIBLE_CONFIG": str(config),
+                result = run_ansible(
+                    directory,
+                    playbook,
+                    {
                         "ANSIBLE_CALLBACK_PLUGINS": str(directory),
                         "ANSIBLE_STDOUT_CALLBACK": "capture",
-                        "ANSIBLE_LOCAL_TEMP": str(directory / "local"),
-                        "ANSIBLE_REMOTE_TEMP": str(directory / "remote"),
                     },
-                    capture_output=True,
-                    text=True,
                     timeout=30,
-                    check=False,
                 )
                 self.assertTrue(events.exists(), repr(result))
                 recorded = [json.loads(line) for line in events.read_text().splitlines()]
@@ -203,31 +187,7 @@ class MoleculeTests(unittest.TestCase):
                         ]
                     )
                 )
-                config = directory / "ansible.cfg"
-                config.write_text("[defaults]\nretry_files_enabled = False\n")
-                env = {key: value for key, value in os.environ.items() if key != "SSH_CONNECTION"}
-                result = subprocess.run(  # noqa: S603 -- Local Ansible with temporary checker and no become.
-                    [
-                        sys.executable,
-                        "-c",
-                        "from ansible.cli.playbook import main; main()",
-                        "-i",
-                        "localhost,",
-                        str(playbook),
-                    ],
-                    cwd=directory,
-                    env={
-                        **env,
-                        "ANSIBLE_CONFIG": str(config),
-                        "ANSIBLE_STDOUT_CALLBACK": "default",
-                        "ANSIBLE_LOCAL_TEMP": str(directory / "local"),
-                        "ANSIBLE_REMOTE_TEMP": str(directory / "remote"),
-                    },
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=False,
-                )
+                result = run_ansible(directory, playbook, {"SSH_CONNECTION": None}, timeout=30)
                 details = result.stdout + result.stderr
                 self.assertEqual(result.returncode, 2, details)
                 self.assertIn("failed=1", details)
@@ -298,30 +258,7 @@ class MoleculeTests(unittest.TestCase):
                         ]
                     )
                 )
-                config = directory / "ansible.cfg"
-                config.write_text("[defaults]\nretry_files_enabled = False\n")
-                result = subprocess.run(  # noqa: S603 -- Local Ansible with temporary input and no become.
-                    [
-                        sys.executable,
-                        "-c",
-                        "from ansible.cli.playbook import main; main()",
-                        "-i",
-                        "localhost,",
-                        str(playbook),
-                    ],
-                    cwd=directory,
-                    env={
-                        **os.environ,
-                        "ANSIBLE_CONFIG": str(config),
-                        "ANSIBLE_STDOUT_CALLBACK": "default",
-                        "ANSIBLE_LOCAL_TEMP": str(directory / "local"),
-                        "ANSIBLE_REMOTE_TEMP": str(directory / "remote"),
-                    },
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=False,
-                )
+                result = run_ansible(directory, playbook, timeout=30)
                 details = result.stdout + result.stderr
                 self.assertEqual(result.returncode, 0 if content == "1\n" else 2, details)
                 self.assertIn("changed=0", details)

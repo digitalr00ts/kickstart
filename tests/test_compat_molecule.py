@@ -15,8 +15,9 @@ from pathlib import Path
 import yaml
 from molecule.model.schema_v3 import validate
 
+from ansible_helpers import COMPAT, run_ansible
+
 ROOT = Path(__file__).resolve().parents[1]
-COMPAT = ROOT / "molecule/compat"
 
 
 def load(name):
@@ -24,37 +25,6 @@ def load(name):
 
 
 class CompatibilityTests(unittest.TestCase):
-    def run_ansible(self, directory, playbook, extra_env=None):
-        config = directory / "ansible.cfg"
-        config.write_text("[defaults]\nretry_files_enabled = False\nhost_key_checking = False\n")
-        return subprocess.run(  # noqa: S603 -- Local-only generated plays, never a real guest.
-            [
-                sys.executable,
-                "-c",
-                "from ansible.cli.playbook import main; main()",
-                "-i",
-                "localhost,",
-                "-c",
-                "local",
-                "-e",
-                json.dumps({"ansible_python_interpreter": sys.executable, "ansible_become": False}),
-                str(playbook),
-            ],
-            cwd=directory,
-            env={
-                **os.environ,
-                "ANSIBLE_CONFIG": str(config),
-                "ANSIBLE_STDOUT_CALLBACK": "default",
-                "ANSIBLE_LOCAL_TEMP": str(directory / "local"),
-                "ANSIBLE_REMOTE_TEMP": str(directory / "remote"),
-                **(extra_env or {}),
-            },
-            capture_output=True,
-            text=True,
-            timeout=45,
-            check=False,
-        )
-
     def test_schema_lifecycle_and_isolated_dependencies(self):
         config = load("molecule.yml")
         self.assertEqual(validate(config), [])
@@ -196,7 +166,7 @@ class CompatibilityTests(unittest.TestCase):
                             ]
                         )
                     )
-                    completed = self.run_ansible(directory, playbook)
+                    completed = run_ansible(directory, playbook)
                     details = completed.stdout + completed.stderr
                     self.assertEqual(completed.returncode, 0 if status == 0 else 2, details)
                     self.assertEqual(marker.exists(), status == 0, details)
@@ -310,7 +280,7 @@ class CompatibilityTests(unittest.TestCase):
                         ]
                     )
                 )
-                result = self.run_ansible(directory, playbook)
+                result = run_ansible(directory, playbook)
                 self.assertEqual(result.returncode, 0 if failed_command == "none" else 2, result.stdout + result.stderr)
                 self.assertEqual(receipt.exists(), failed_command != "ssh")
                 if receipt.exists():
@@ -345,7 +315,7 @@ class CompatibilityTests(unittest.TestCase):
                     ]
                 )
             )
-            result = self.run_ansible(
+            result = run_ansible(
                 directory,
                 playbook,
                 {
@@ -408,7 +378,7 @@ class CompatibilityTests(unittest.TestCase):
                 )
             )
             report = directory / "guest.json"
-            result = self.run_ansible(directory, playbook, {"COMPAT_GUEST_REPORT": str(report)})
+            result = run_ansible(directory, playbook, {"COMPAT_GUEST_REPORT": str(report)})
             details = result.stdout + result.stderr
             self.assertEqual(result.returncode, 2, details)
             self.assertIn("TASK [Supply successful base verification facts]", result.stdout)
@@ -490,7 +460,7 @@ class CompatibilityTests(unittest.TestCase):
                 )
             playbook = directory / "protected.yml"
             playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": checks}]))
-            completed = self.run_ansible(directory, playbook)
+            completed = run_ansible(directory, playbook)
             details = completed.stdout + completed.stderr
             self.assertEqual(completed.returncode, 0, details)
             self.assertIn("changed=0", details)
@@ -524,7 +494,7 @@ class CompatibilityTests(unittest.TestCase):
                         ]
                     )
                 )
-                completed = self.run_ansible(directory, playbook)
+                completed = run_ansible(directory, playbook)
                 self.assertEqual(
                     completed.returncode,
                     0 if value == b"|/bin/false\n" else 2,
@@ -597,7 +567,7 @@ class CompatibilityTests(unittest.TestCase):
                         ]
                     )
                 )
-                result = self.run_ansible(directory, playbook, {"COMPAT_AIDE_BASELINE": str(baseline)})
+                result = run_ansible(directory, playbook, {"COMPAT_AIDE_BASELINE": str(baseline)})
                 self.assertEqual(result.returncode, 0 if name == "valid" else 2, result.stdout + result.stderr)
 
 

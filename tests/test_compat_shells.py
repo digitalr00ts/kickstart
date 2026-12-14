@@ -11,17 +11,15 @@ from unittest import mock
 
 import yaml
 
-import test_compat_molecule as fixtures
+from ansible_helpers import COMPAT, expected_outcome, run_ansible
 
-TASKS = fixtures.COMPAT / "tasks/verify/shells.yml"
+TASKS = COMPAT / "tasks/verify/shells.yml"
 BATCH_SIZE = 4
 
 
 class ShellTests(unittest.TestCase):
     def setUp(self):
-        runner = mock.patch.object(
-            fixtures.CompatibilityTests, "run_ansible", wraps=fixtures.CompatibilityTests.run_ansible
-        )
+        runner = mock.patch.object(sys.modules[__name__], "run_ansible", wraps=run_ansible)
         self.ansible_runner = runner.start()
         self.addCleanup(runner.stop)
 
@@ -95,47 +93,24 @@ class ShellTests(unittest.TestCase):
                             "compat_shell_accounts": {},
                             "compat_shell_probes": {},
                             "getent_passwd": {},
-                            "shell_fixture_failed": False,
                         }
                     }
                 )
+                tasks.extend(
+                    expected_outcome(
+                        f"Run shell fixture {index}",
+                        [{"ansible.builtin.include_tasks": str(taskfile)}],
+                        error=failure[1] if failure else None,
+                        failed_task=failure[0] if failure else None,
+                        environment={"PATH": str(bin_dir)},
+                    )
+                )
                 tasks.append(
                     {
-                        "name": f"Run shell fixture {index}",
-                        "environment": {"PATH": str(bin_dir)},
-                        "block": [{"ansible.builtin.include_tasks": str(taskfile)}],
-                        "rescue": [
-                            {
-                                "ansible.builtin.assert": {
-                                    "that": [
-                                        json.dumps(failure[0] if failure else "unexpected failure")
-                                        + " == ansible_failed_task.name",
-                                        json.dumps(failure[1] if failure else "unexpected failure")
-                                        + " in (ansible_failed_result | to_json)",
-                                    ]
-                                }
-                            },
-                            {"ansible.builtin.set_fact": {"shell_fixture_failed": True}},
-                        ],
+                        "ansible.builtin.set_fact": {
+                            "shell_fixture_outcomes": "{{ shell_fixture_outcomes + " + json.dumps([outcome]) + " }}",
+                        }
                     }
-                )
-                tasks.extend(
-                    [
-                        {
-                            "ansible.builtin.assert": {
-                                "that": [
-                                    "shell_fixture_failed == " + str(bool(failure)).lower(),
-                                ]
-                            }
-                        },
-                        {
-                            "ansible.builtin.set_fact": {
-                                "shell_fixture_outcomes": "{{ shell_fixture_outcomes + "
-                                + json.dumps([outcome])
-                                + " }}",
-                            }
-                        },
-                    ]
                 )
             tasks.append(
                 {
@@ -149,9 +124,7 @@ class ShellTests(unittest.TestCase):
             )
             playbook = directory / f"play-{offset}.yml"
             playbook.write_text(yaml.safe_dump([{"hosts": "all", "gather_facts": False, "tasks": tasks}]))
-            result = fixtures.CompatibilityTests.run_ansible(
-                self, directory, playbook, {"SHELL_POLICY_SENTINEL": "must not reach bash"}
-            )
+            result = run_ansible(directory, playbook, {"SHELL_POLICY_SENTINEL": "must not reach bash"})
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("changed=0", result.stdout)
             self.assertIn("failed=0", result.stdout)

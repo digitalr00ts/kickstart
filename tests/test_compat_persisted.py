@@ -9,9 +9,9 @@ from pathlib import Path
 
 import yaml
 
-import test_compat_molecule as harness
+from ansible_helpers import COMPAT, expected_outcome, run_ansible
 
-TASKS = harness.COMPAT / "tasks/verify/persisted.yml"
+TASKS = COMPAT / "tasks/verify/persisted.yml"
 ARGV = ["/usr/lib/systemd/systemd-sysctl", "--cat-config"]
 SYSCTL = "kernel.core_pattern = |/bin/false\n"
 LIMITS = "* hard core 0\n"
@@ -30,8 +30,6 @@ def fixture(sysctl=SYSCTL, limits=LIMITS, *, includes=None, diagnostic="", statu
 
 
 class PersistedTests(unittest.TestCase):
-    run_ansible = harness.CompatibilityTests.run_ansible
-
     def run_fixtures(self, fixtures):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -78,64 +76,39 @@ class PersistedTests(unittest.TestCase):
                         task["loop"] = task["loop"].replace("/etc/security/limits.conf", str(main))
                 include = root / "verify.yml"
                 include.write_text(yaml.safe_dump(shared))
-                valid = not case["diagnostic"]
                 plays.extend(
-                    [
-                        {
-                            "name": f"Reset fixture {index} acceptance",
-                            "ansible.builtin.set_fact": {"persisted_fixture_passed": False},
-                        },
-                        {
-                            "name": f"Exercise persisted fixture {index}",
-                            "environment": {"SYSCTL_OUTPUT": str(output), "SYSCTL_RC": str(case["status"] or 0)},
-                            "block": [
-                                {
-                                    "name": "Execute actual persisted tasks",
-                                    "ansible.builtin.include_tasks": str(include),
-                                },
-                                {
-                                    "name": "Record acceptance",
-                                    "ansible.builtin.set_fact": {"persisted_fixture_passed": True},
-                                },
-                                {
-                                    "name": "Require main and lexically sorted includes",
-                                    "ansible.builtin.assert": {
-                                        "that": "compat_persisted_limits.results | map(attribute='source') | list == "
-                                        + repr(
-                                            [
-                                                str(main),
-                                                *sorted(
-                                                    str(included / name)
-                                                    for name in case["includes"]
-                                                    if name.endswith(".conf")
-                                                ),
-                                            ]
-                                        )
-                                    },
-                                },
-                            ],
-                            "rescue": [
-                                {
-                                    "name": "Require expected rejection diagnostic",
-                                    "ansible.builtin.assert": {
-                                        "that": [
-                                            "not " + str(valid).lower(),
-                                            f"{case['diagnostic']!r} in (ansible_failed_result | string)",
+                    expected_outcome(
+                        f"Exercise persisted fixture {index}",
+                        [
+                            {
+                                "name": "Execute actual persisted tasks",
+                                "ansible.builtin.include_tasks": str(include),
+                            },
+                            {
+                                "name": "Require main and lexically sorted includes",
+                                "ansible.builtin.assert": {
+                                    "that": "compat_persisted_limits.results | map(attribute='source') | list == "
+                                    + repr(
+                                        [
+                                            str(main),
+                                            *sorted(
+                                                str(included / name)
+                                                for name in case["includes"]
+                                                if name.endswith(".conf")
+                                            ),
                                         ]
-                                    },
-                                }
-                            ],
-                        },
-                        {
-                            "name": f"Require fixture {index} outcome",
-                            "ansible.builtin.assert": {"that": f"persisted_fixture_passed == {str(valid).lower()}"},
-                        },
-                    ]
+                                    )
+                                },
+                            },
+                        ],
+                        error=case["diagnostic"] or None,
+                        environment={"SYSCTL_OUTPUT": str(output), "SYSCTL_RC": str(case["status"] or 0)},
+                    )
                 )
             snapshots = {path: path.read_bytes() for path in directory.rglob("*") if path.is_file()}
             playbook = directory / "check.yml"
             playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": plays}]))
-            completed = self.run_ansible(directory, playbook)
+            completed = run_ansible(directory, playbook)
             details = completed.stdout + completed.stderr
             self.assertEqual(completed.returncode, 0, details)
             self.assertRegex(details, r"changed=0\s+unreachable=0\s+failed=0")

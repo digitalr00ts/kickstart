@@ -253,6 +253,8 @@ follow the [recovery guide](troubleshooting.md) rather than deleting a potential
 
 ## Helper Regression Tests
 
+Use `tests/ansible_helpers.py` for isolated local Ansible execution and expected fixture outcomes;
+do not import runners from another test module.
 Batch shell and host-key failure fixtures into bounded local plays to reduce Ansible process startup overhead.
 Keep fixture state isolated, check every expected outcome, and retain the real finder/stat and Bash startup checks.
 These shims do not establish real guest PAM, SELinux or SSH behavior.
