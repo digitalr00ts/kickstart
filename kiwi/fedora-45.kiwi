@@ -90,7 +90,7 @@ image:
         signing:
           - '@key': this://keys/RPM-GPG-KEY-fedora-45-primary
     - '@alias': fedora-updates
-      '@priority': '2'
+      '@priority': '1'
       '@type': rpm-md
       '@package_gpgcheck': 'true'
       '@sourcetype': metalink

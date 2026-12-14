@@ -3,6 +3,8 @@
 Build a Fedora 45 QCOW2 image for your host CPU with `mise run build`.
 On Linux, KIWI runs natively; on Apple Silicon macOS, the command manages a Fedora Lima builder and exports the image.
 Building produces an image file, not a running test guest or an installed machine.
+Keep release and updates repositories at equal priority
+so DNF5 selects newer security fixes instead of preferring older release packages.
 
 ## Build your first image
 

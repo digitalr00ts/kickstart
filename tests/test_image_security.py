@@ -46,6 +46,7 @@ class ImageSecurityTests(unittest.TestCase):
         self.assertEqual(preferences[0]["rpm-check-signatures"], "true")
         repositories = image["repository"]
         self.assertEqual([repo["@alias"] for repo in repositories], [f"fedora-{release}", "fedora-updates"])
+        self.assertEqual([repo["@priority"] for repo in repositories], ["1", "1"])
         for repo, expected in zip(repositories, (f"fedora-{release}", f"updates-released-f{release}"), strict=True):
             self.assertEqual(repo["@package_gpgcheck"], "true")
             self.assertEqual(repo["@sourcetype"], "metalink")
