@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import io
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -106,6 +107,19 @@ class ImageSecurityTests(unittest.TestCase):
                     hashlib.sha1(packet[: length + 3], usedforsecurity=False).hexdigest().upper(), fingerprint
                 )
 
+    def test_os_prober_hard_dependency_is_not_excluded_from_either_profile(self):
+        for release in FEDORA_KEYS:
+            image = yaml.safe_load((ROOT / f"kiwi/fedora-{release}.kiwi").read_text())["image"]
+            for profile in ("x86_64", "aarch64"):
+                groups = [group for group in image["packages"] if group.get("@profiles", profile) == profile]
+                with self.subTest(release=release, profile=profile):
+                    self.assertNotIn(
+                        "os-prober", {item["@name"] for group in groups for item in group.get("ignore", [])}
+                    )
+                    self.assertNotIn(
+                        "os-prober", {item["@name"] for group in groups for item in group.get("package", [])}
+                    )
+
     def test_admin_password_is_declared_locked(self):
         for path in sorted((ROOT / "kiwi").glob("fedora-*.kiwi")):
             with self.subTest(description=path.name):
@@ -123,6 +137,77 @@ class ImageSecurityTests(unittest.TestCase):
                     for package in group.get("package", [])
                 }
                 self.assertTrue({"openssh-server", "NetworkManager", "firewalld", "sudo", "python3"} <= packages)
+
+
+class PostBootstrapTests(unittest.TestCase):
+    def run_hook(self, root, *, install_status=0):
+        hook = ROOT / "kiwi/post_bootstrap.sh"
+        source = hook.read_text()
+        self.assertEqual(source.splitlines()[0], "#!/bin/bash")
+        self.assertIn("set -euo pipefail", source)
+        self.assertEqual(hook.stat().st_mode & 0o777, 0o755)
+        # Relocate only the chroot's absolute target; retain the hook's shell logic.
+        relocated = source.replace("/etc/default", shlex.quote(str(root / "etc/default")))
+        binary = root / "bin"
+        binary.mkdir(exist_ok=True)
+        install = binary / "install"
+        install.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "root = Path(os.environ['HOOK_TEST_ROOT'])\n"
+            "assert sys.argv[1:] == ['-d', '-m', '0755', str(root / 'etc/default')]\n"
+            "(root / 'install-called').touch()\n"
+            "status = int(os.environ['HOOK_TEST_INSTALL_STATUS'])\n"
+            "if status:\n"
+            "    sys.exit(status)\n"
+            "(root / 'etc/default').mkdir(parents=True, exist_ok=True)\n"
+        )
+        install.chmod(0o755)
+        result = subprocess.run(  # noqa: S603 - execute the repository hook with relocated paths, without privileges
+            [shutil.which("bash"), "-c", relocated],
+            env={
+                **os.environ,
+                "PATH": str(binary),
+                "HOOK_TEST_ROOT": str(root),
+                "HOOK_TEST_INSTALL_STATUS": str(install_status),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertTrue((root / "install-called").is_file())
+        return result
+
+    def test_hook_seeds_grub_policy_before_system_packages_without_existing_directory(self):
+        with tempfile.TemporaryDirectory(prefix="kiwi hook ") as temporary:
+            root = Path(temporary)
+            result = self.run_hook(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "etc/default/grub").read_text(), "\nGRUB_DISABLE_OS_PROBER=true\n")
+
+    def test_hook_preserves_existing_config_and_overrides_previous_flag_on_repeated_runs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "etc/default/grub"
+            config.parent.mkdir(parents=True)
+            original = "GRUB_TIMEOUT=5\nGRUB_DISABLE_OS_PROBER=false"  # Deliberately omit the final newline.
+            config.write_text(original)
+            for run in (1, 2):
+                result = self.run_hook(root)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(config.read_text(), original + "\nGRUB_DISABLE_OS_PROBER=true\n" * run)
+
+    def test_hook_propagates_directory_creation_failure_without_appending_policy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "etc/default/grub"
+            config.parent.mkdir(parents=True)
+            config.write_text("GRUB_TIMEOUT=5\n")
+            result = self.run_hook(root, install_status=37)
+            self.assertEqual(result.returncode, 37, result.stderr)
+            self.assertEqual(config.read_text(), "GRUB_TIMEOUT=5\n")
 
 
 class PackageSignatureTests(unittest.TestCase):

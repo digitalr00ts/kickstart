@@ -117,6 +117,14 @@ use release-specific Fedora primary keys checked into `kiwi/keys/`, and request 
 Do not bypass verification to work around a key or repository failure.
 Live repository metadata and updates still change independently of the locked Python toolchain.
 
+Retain `os-prober`, which Fedora GRUB requires as a hard dependency.
+`kiwi/post_bootstrap.sh` sets `GRUB_DISABLE_OS_PROBER=true` in `/etc/default/grub` before system package installation,
+so the `grub2-common` post-transaction hook's `grub2-mkconfig` invocation respects the policy.
+`kiwi/config.sh` reinforces that setting; do not rely on late configuration alone to prevent package-hook probing.
+Before image configuration, `kiwi/config.sh` requires a successful `findmnt`
+and rejects the known `/var/lib/os-prober/mount` target and its descendants.
+This is a targeted check, not a generic mount sandbox or a guard before every KIWI relabel.
+
 ## Build Outputs
 
 Artifacts are written to:

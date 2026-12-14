@@ -160,6 +160,13 @@ reproduce on a Fedora Linux host or the macOS Fedora Lima builder rather than as
 sufficient.
 Do not detach unrelated host loop devices to force a build to proceed.
 
+For an os-prober mount refusal, inspect build logs and mounts before retrying.
+Do not exclude `os-prober`: Fedora GRUB requires it as a hard dependency.
+`kiwi/post_bootstrap.sh` sets `GRUB_DISABLE_OS_PROBER=true` before the GRUB package transaction;
+`kiwi/config.sh` reinforces the configuration.
+`kiwi/config.sh` fails if `findmnt` fails or reports `/var/lib/os-prober/mount` or its descendants.
+This targeted check does not guard every KIWI relabel or provide a generic mount sandbox.
+
 For signature failures or logs reporting skipped OpenPGP/GPG/signature checks,
 retain the stage and inspect repository configuration,
 HTTPS metalink access and the matching Fedora primary key in `kiwi/keys/`.

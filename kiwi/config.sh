@@ -2,6 +2,14 @@
 # Apply the base image security policy and remove build-time state.
 set -euxo pipefail
 
+# Refuse the known probing mount before KIWI recursively relabels this tree.
+mounts=$(findmnt -rn -o TARGET)
+if grep -Eq '^/var/lib/os-prober/mount(/|$)' <<< "$mounts"; then
+  echo 'Refusing image configuration with a mounted os-prober filesystem.' >&2
+  exit 1
+fi
+printf '\nGRUB_DISABLE_OS_PROBER=true\n' >> /etc/default/grub
+
 passwd -l root
 passwd -l admin
 
