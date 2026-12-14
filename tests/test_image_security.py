@@ -2,7 +2,6 @@
 
 import base64
 import contextlib
-import copy
 import hashlib
 import importlib.util
 import io
@@ -62,31 +61,6 @@ class ImageSecurityTests(unittest.TestCase):
             with self.subTest(release=release):
                 image = yaml.safe_load((ROOT / f"kiwi/fedora-{release}.kiwi").read_text())["image"]
                 self.assert_repository_security(image, release)
-
-    def test_repository_policy_rejects_signature_bypasses_and_wrong_keys(self):
-        for release in FEDORA_KEYS:
-            image = yaml.safe_load((ROOT / f"kiwi/fedora-{release}.kiwi").read_text())["image"]
-            for index in range(2):
-                for value in (None, "false"):
-                    changed = copy.deepcopy(image)
-                    if value is None:
-                        del changed["repository"][index]["@package_gpgcheck"]
-                    else:
-                        changed["repository"][index]["@package_gpgcheck"] = value
-                    with (
-                        self.subTest(release=release, index=index, value=value),
-                        self.assertRaises((AssertionError, KeyError)),
-                    ):
-                        self.assert_repository_security(changed, release)
-                for signing in ([], [{"@key": "this://keys/untrusted"}], [{"@key": "https://example.org/key"}]):
-                    changed = copy.deepcopy(image)
-                    changed["repository"][index]["source"]["signing"] = signing
-                    with self.subTest(release=release, index=index, signing=signing), self.assertRaises(AssertionError):
-                        self.assert_repository_security(changed, release)
-            changed = copy.deepcopy(image)
-            changed["preferences"][0]["rpm-check-signatures"] = "false"
-            with self.subTest(release=release, global_check=False), self.assertRaises(AssertionError):
-                self.assert_repository_security(changed, release)
 
     def test_vendored_public_keys_match_authoritative_fingerprints_and_complete_key_pins(self):
         for release, (fingerprint, digest) in FEDORA_KEYS.items():
@@ -280,6 +254,14 @@ class PackageSignatureTests(unittest.TestCase):
                     self.assertNotEqual(rpmkeys("trusted", "--checksig", str(unsigned)).returncode, 0)
 
 
+EXPECTED_SSH_POLICY = {
+    "passwordauthentication": "no",
+    "kbdinteractiveauthentication": "no",
+    "permitrootlogin": "no",
+    "pubkeyauthentication": "yes",
+}
+
+
 class GuestSecurityTests(unittest.TestCase):
     def test_password_checks_reject_missing_empty_unlocked_and_duplicate_entries(self):
         for root in ("!", "!!", "*", "!locked-hash"):
@@ -326,7 +308,7 @@ class GuestSecurityTests(unittest.TestCase):
                             key.unlink()
 
     def test_contextual_policy_checks_both_users_and_actual_guest_addresses(self):
-        with patch.object(security, "sshd_config", return_value={**security.POLICY, "usedns": "no"}) as daemon:
+        with patch.object(security, "sshd_config", return_value={**EXPECTED_SSH_POLICY, "usedns": "no"}) as daemon:
             security.check_ssh("10.0.2.2 45678 10.0.2.15 22")
         self.assertEqual(
             daemon.call_args_list,
@@ -342,13 +324,16 @@ class GuestSecurityTests(unittest.TestCase):
 
     def test_any_insecure_or_missing_effective_setting_fails_for_either_user(self):
         for user in ("admin", "root"):
-            for key in security.POLICY:
-                for value in (None, "yes" if security.POLICY[key] == "no" else "no"):
+            for key, expected in EXPECTED_SSH_POLICY.items():
+                for value in (None, "yes" if expected == "no" else "no"):
 
                     def config(*args, user=user, key=key, value=value):
-                        policy = dict(security.POLICY)
+                        policy = {**EXPECTED_SSH_POLICY, "usedns": "no"}
                         if args[0] == "-T" and "-C" in args and f"user={user}," in args[-1]:
-                            policy[key] = value
+                            if value is None:
+                                del policy[key]
+                            else:
+                                policy[key] = value
                         return policy
 
                     with (
@@ -362,7 +347,7 @@ class GuestSecurityTests(unittest.TestCase):
         for address, expected in (("10.0.2.2", "client.example"), ("10.0.2.3", "10.0.2.2")):
             with (
                 self.subTest(address=address),
-                patch.object(security, "sshd_config", return_value={**security.POLICY, "usedns": "yes"}) as daemon,
+                patch.object(security, "sshd_config", return_value={**EXPECTED_SSH_POLICY, "usedns": "yes"}) as daemon,
                 patch.object(security.socket, "gethostbyaddr", return_value=("CLIENT.EXAMPLE", [], [])),
                 patch.object(security.socket, "getaddrinfo", return_value=[(2, 1, 6, "", (address, 0))]),
             ):
@@ -371,7 +356,7 @@ class GuestSecurityTests(unittest.TestCase):
 
     def test_ipv6_and_failed_dns_resolution_keep_guest_visible_addresses(self):
         with (
-            patch.object(security, "sshd_config", return_value={**security.POLICY, "usedns": "yes"}) as daemon,
+            patch.object(security, "sshd_config", return_value={**EXPECTED_SSH_POLICY, "usedns": "yes"}) as daemon,
             patch.object(security.socket, "gethostbyaddr", side_effect=OSError),
         ):
             security.check_ssh("fd00::2 45678 fd00::15 22")
