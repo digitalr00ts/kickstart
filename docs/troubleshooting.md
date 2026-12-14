@@ -116,6 +116,25 @@ Homebrew QEMU alone does not supply Linux libguestfs customization.
 New builder provisioning installs libguestfs, but existing VMs need the explicit package update above.
 Replace `kiwi-builder` with the configured `LIMA_INSTANCE` when using a non-default builder.
 
+## Interrupted Overlay Customization
+
+If startup reports unconfirmed customization shutdown,
+preserve the reported private state directory and `vm-state` pointer.
+The `customization-pending` marker blocks both reuse and destroy, including Molecule's automatic failure cleanup.
+A timeout kills the local command but does not prove that libguestfs workers or a remote Lima customization stopped.
+An ordinary customization error is also retained conservatively because remote worker shutdown is not established.
+
+Inspect local customization processes and, on macOS, processes inside the selected `LIMA_INSTANCE`.
+Confirm that all owned `virt-customize`,
+libguestfs appliance and remote shell workers have stopped accessing the overlay.
+Do not stop unrelated workers, delete live disks, or remove the marker to bypass the guard.
+After confirming worker shutdown, preserve any needed diagnostics,
+then manually remove only the reported private state and its `vm-state` pointer;
+no QEMU supervisor was launched for that marked state.
+Retain the source image and rerun creation with fresh state.
+For `test:compat`, also retain the printed private controller work until worker shutdown is confirmed;
+follow the [compatibility recovery guidance](testing.md#results-and-recovery).
+
 ## QEMU Acceleration Unavailable
 
 On Linux, enable virtualization and grant the testing user read/write access to `/dev/kvm`.

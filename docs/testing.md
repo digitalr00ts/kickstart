@@ -106,6 +106,12 @@ Inspect `console.log` and `supervisor.log` in the private state directory report
 Do not delete overlays or source images while a guest is running.
 If cleanup cannot confirm shutdown, the runtime retains private state rather than risk deleting a live disk;
 preserve that state while investigating.
+Before customization, record the recovery pointer and a `customization-pending` marker in private state.
+If customization fails or is interrupted, retain both even when QEMU has not launched:
+local or Lima disk workers may remain active.
+Start and destroy refuse marked state;
+follow the [customization recovery procedure](troubleshooting.md#interrupted-overlay-customization) rather than retrying
+cleanup or deleting the marker.
 Never deploy a test overlay: it contains temporary access credentials and test-only sudo policy.
 Set `VM_LOG_DIR` before creation and destruction to preserve logs even when startup failure triggers cleanup.
 Snapshot logs after attempting supervisor-confirmed shutdown, including when shutdown fails;

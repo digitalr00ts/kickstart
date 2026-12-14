@@ -528,20 +528,78 @@ class RunnerTests(unittest.TestCase):
             patch.object(vm, "architecture", return_value="aarch64"),
             patch.object(vm, "image_path", return_value=self.home / "image.qcow2"),
             patch.object(vm.socket, "socket"),
-            patch.object(vm, "qemu_command", return_value=["qemu"]),
-            patch.object(vm, "customize", side_effect=RuntimeError("customize failed")),
+            patch.object(vm, "qemu_command", side_effect=RuntimeError("firmware failed")),
+            patch.object(vm, "customize") as customize,
             patch.object(vm.subprocess, "Popen") as popen,
             patch.object(vm, "rpc") as rpc,
             patch.object(vm, "wait_for_ssh") as wait,
-            self.assertRaisesRegex(RuntimeError, "customize failed"),
+            self.assertRaisesRegex(RuntimeError, "firmware failed"),
         ):
             vm.start(self.pointer, self.config)
         popen.assert_not_called()
+        customize.assert_not_called()
         rpc.assert_not_called()
         wait.assert_not_called()
         self.assertEqual(list(self.home.glob(".molecule-vm-*")), [self.state])
         self.assertFalse(self.pointer.exists())
         self.assertFalse(self.config.exists())
+
+    def test_uncertain_customization_preserves_disk_and_blocks_start_and_destroy(self):
+        popen, rpc, wait = self.prepare_start()
+        for system in ("Linux", "Darwin"):
+            for error in (
+                subprocess.TimeoutExpired("virt-customize", 300),
+                subprocess.CalledProcessError(1, "virt-customize"),
+                KeyboardInterrupt(),
+                OSError("worker connection lost"),
+            ):
+                with self.subTest(system=system, error=type(error).__name__):
+
+                    def fail_customization(state, _image, _system, error=error):
+                        self.assertEqual(vm.checked_state(self.pointer), state)
+                        self.assertTrue((state / "customization-pending").exists())
+                        (state / "disk.qcow2").write_bytes(b"worker may still be writing")
+                        raise error
+
+                    with (
+                        patch.object(vm.platform, "system", return_value=system),
+                        patch.object(vm, "customize", side_effect=fail_customization),
+                        self.assertRaises(type(error)),
+                    ):
+                        vm.start(self.pointer, self.config)
+                    state = vm.checked_state(self.pointer)
+                    self.assertEqual((state / "disk.qcow2").read_bytes(), b"worker may still be writing")
+                    for action in (vm.start, vm.destroy):
+                        with self.assertRaisesRegex(RuntimeError, "Customization shutdown unconfirmed"):
+                            action(self.pointer, self.config)
+                    popen.assert_not_called()
+                    rpc.assert_not_called()
+                    wait.assert_not_called()
+                    self.assertFalse(self.config.exists())
+                    self.assertTrue(self.pointer.exists())
+                    # The fixture has no real workers; only manual recovery may remove retained state.
+                    vm.shutil.rmtree(state)
+                    self.pointer.unlink()
+
+    def test_failure_after_completed_customization_cleans_unlaunched_state(self):
+        popen, rpc, _ = self.prepare_start()
+        unlink = Path.unlink
+        failure = OSError("subsequent preparation failed")
+
+        def remove_marker_then_fail(path, *args, **kwargs):
+            unlink(path, *args, **kwargs)
+            if path.name == "customization-pending":
+                raise failure
+
+        with (
+            patch.object(Path, "unlink", autospec=True, side_effect=remove_marker_then_fail),
+            self.assertRaisesRegex(OSError, "preparation failed"),
+        ):
+            vm.start(self.pointer, self.config)
+        self.assertFalse(self.pointer.exists())
+        self.assertEqual(list(self.home.glob(".molecule-vm-*")), [self.state])
+        popen.assert_not_called()
+        rpc.assert_not_called()
 
     def prepare_start(self):
         for target, name, value in [
@@ -566,6 +624,7 @@ class RunnerTests(unittest.TestCase):
         vm.start(self.pointer, self.config)
         state = vm.checked_state(self.pointer)
         self.assertEqual(state.stat().st_mode & 0o777, 0o700)
+        self.assertFalse((state / "customization-pending").exists())
         self.assertEqual(json.loads(self.config.read_text()), vm.connection_config(state, 2222))
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
         self.assertEqual(popen.call_args.args[0][-2:], ["_supervise", str(state)])

@@ -345,10 +345,21 @@ def archive_logs(state: Path) -> None:
                 shutil.copyfile(source, directory / name)
 
 
+def require_customization_complete(state: Path) -> None:
+    """Refuse reuse or cleanup while a local or remote disk worker may still be active."""
+    if (state / "customization-pending").exists():
+        raise RuntimeError(
+            f"Customization shutdown unconfirmed; retain state and pointer: {state}. "
+            "Confirm all local/Lima customization workers stopped before manual recovery; "
+            "see docs/troubleshooting.md"
+        )
+
+
 def destroy(pointer: Path, config: Path) -> None:
     """Archive logs and remove private state only after supervisor-confirmed stop."""
     if pointer.exists():
         state = checked_state(pointer)
+        require_customization_complete(state)
         # Never signal a saved PID or delete a disk until its owning supervisor acknowledges exit.
         try:
             rpc(state, "stop")
@@ -367,10 +378,11 @@ def check_network_mode(state: Path, *, allow_network: bool) -> None:
         raise ValueError("Existing guest network mode differs; destroy it before changing network access")
 
 
-def start(pointer: Path, config: Path, *, allow_network: bool = False) -> None:
+def start(pointer: Path, config: Path, *, allow_network: bool = False) -> None:  # noqa: PLR0915 -- One startup/recovery boundary.
     """Reuse a ready guest or launch one, retaining state if shutdown is unconfirmed."""
     if pointer.exists():
         state = checked_state(pointer)
+        require_customization_complete(state)
         check_network_mode(state, allow_network=allow_network)
         rpc(state, "status")
         port = json.loads((state / "instance.json").read_text())[0]["port"]
@@ -388,10 +400,13 @@ def start(pointer: Path, config: Path, *, allow_network: bool = False) -> None:
     launch_attempted = False
     try:
         command = qemu_command(state, arch, system, allow_network=allow_network)
+        pointer.write_text(str(state))
+        pending = state / "customization-pending"
+        pending.touch()
         customize(state, image, system)
+        pending.unlink()
         (state / "command.json").write_text(json.dumps(command))
         (state / "instance.json").write_text(json.dumps(connection_config(state, port)))
-        pointer.write_text(str(state))
         with (state / "supervisor.log").open("ab") as log:
             launch_attempted = True
             worker = subprocess.Popen(  # noqa: S603 -- Relaunch this script with the current interpreter and private state.
@@ -416,7 +431,14 @@ def start(pointer: Path, config: Path, *, allow_network: bool = False) -> None:
         wait_for_ssh(state, port)
         config.write_text((state / "instance.json").read_text())
     except BaseException:
-        if not launch_attempted:
+        if (state / "customization-pending").exists():
+            print(
+                f"Customization shutdown unconfirmed; retained private state: {state}; pointer: {pointer}. "
+                "Do not destroy or delete it until all local/Lima disk workers are confirmed stopped; "
+                "see docs/troubleshooting.md",
+                file=sys.stderr,
+            )
+        elif not launch_attempted:
             shutil.rmtree(state)
             pointer.unlink(missing_ok=True)
         else:
