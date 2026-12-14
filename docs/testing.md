@@ -34,6 +34,8 @@ What it does:
   delete baked keys or inject SSH policy to repair the base.
 - Boot native QEMU with EFI, then wait for SSH and sudo readiness on loopback.
 - Check EFI boot, Fedora, Btrfs root, required packages, running services and absence of failed services.
+- Read `/sys/fs/selinux/enforce` and require `1` for effective SELinux enforcing mode; fail on permissive, disabled,
+  missing or unreadable state without changing configuration.
 - Recheck root/admin password locks without disclosing shadow fields; require `sshd -t` to pass.
 - Require the systemd-managed SSH listener to run `/usr/sbin/sshd -D` without configuration overrides;
   reject alternate `-f` files, `-o` settings

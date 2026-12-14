@@ -31,6 +31,17 @@
   changed_when: false
   no_log: true
 
+- name: Read effective SELinux enforcement without repair
+  ansible.builtin.slurp:
+    src: /sys/fs/selinux/enforce
+  register: selinux_enforcement
+
+- name: Assert effective SELinux enforcing mode
+  ansible.builtin.assert:
+    that:
+      - selinux_enforcement.content | b64decode | trim == '1'
+    fail_msg: Effective SELinux mode must be enforcing
+
 - name: Verify completed system boot
   # Check global boot completion without changing service state.
   ansible.builtin.command: systemctl is-system-running --wait  # noqa: command-instead-of-module

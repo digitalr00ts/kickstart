@@ -33,7 +33,7 @@ class MoleculeTests(unittest.TestCase):
         self.assertIsInstance(boot_task["timeout"], int)
         self.assertGreater(boot_task["timeout"], 0)
         self.assertLessEqual(boot_task["timeout"], 240)
-        (assert_task,) = [task for task in tasks if "ansible.builtin.assert" in task and "loop" not in task]
+        (assert_task,) = [task for task in tasks if task.get("name") == "Assert boot, SSH, filesystem and services"]
         for stdout, rc, timeout in [
             ("running", 0, False),
             ("degraded", 1, False),
@@ -238,6 +238,106 @@ class MoleculeTests(unittest.TestCase):
                     self.assertTrue(receipt.exists(), details)
                     self.assertEqual(json.loads(receipt.read_text()), [connection])
 
+    def test_selinux_requires_effective_enforcing_mode_without_repair(self):
+        tasks = yaml.safe_load((DEFAULT / "verify-common.yml").read_text())
+        (read_task,) = [task for task in tasks if "ansible.builtin.slurp" in task]
+        self.assertEqual(read_task["ansible.builtin.slurp"], {"src": "/sys/fs/selinux/enforce"})
+        (assert_task,) = [
+            task for task in tasks if "selinux_enforcement.content" in str(task.get("ansible.builtin.assert", ""))
+        ]
+        self.assertEqual(read_task["register"], "selinux_enforcement")
+        self.assertLess(tasks.index(read_task), tasks.index(assert_task))
+        self.assertEqual(
+            assert_task["ansible.builtin.assert"]["that"],
+            ["selinux_enforcement.content | b64decode | trim == '1'"],
+        )
+        for task in (read_task, assert_task):
+            self.assertFalse({"when", "ignore_errors", "failed_when", "changed_when"} & task.keys())
+        for content in ("1\n", "0\n", "enforcing\n", "", None):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                enforce = directory / "enforce"
+                if content is not None:
+                    enforce.write_text(content)
+                invocation = directory / "forbidden-invocations"
+                for tool in (
+                    "setenforce",
+                    "semanage",
+                    "restorecon",
+                    "setsebool",
+                    "getenforce",
+                    "sestatus",
+                    "dnf",
+                    "dnf5",
+                    "yum",
+                    "rpm",
+                    "systemctl",
+                ):
+                    stub = directory / tool
+                    stub.write_text(
+                        f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(tool)} >> {shlex.quote(str(invocation))}\nexit 97\n"
+                    )
+                    stub.chmod(0o700)
+                playbook = directory / "playbook.yml"
+                playbook.write_text(
+                    yaml.safe_dump(
+                        [
+                            {
+                                "hosts": "localhost",
+                                "connection": "local",
+                                "gather_facts": False,
+                                "become": False,
+                                "environment": {"PATH": str(directory)},
+                                "vars": {"ansible_python_interpreter": sys.executable},
+                                # Replace only the sysfs path; execute the real modules and assertion.
+                                "tasks": [
+                                    dict(read_task, **{"ansible.builtin.slurp": {"src": str(enforce)}}),
+                                    assert_task,
+                                ],
+                            }
+                        ]
+                    )
+                )
+                config = directory / "ansible.cfg"
+                config.write_text("[defaults]\nretry_files_enabled = False\n")
+                result = subprocess.run(  # noqa: S603 -- Local Ansible with temporary input and no become.
+                    [
+                        sys.executable,
+                        "-c",
+                        "from ansible.cli.playbook import main; main()",
+                        "-i",
+                        "localhost,",
+                        str(playbook),
+                    ],
+                    cwd=directory,
+                    env={
+                        **os.environ,
+                        "ANSIBLE_CONFIG": str(config),
+                        "ANSIBLE_STDOUT_CALLBACK": "default",
+                        "ANSIBLE_LOCAL_TEMP": str(directory / "local"),
+                        "ANSIBLE_REMOTE_TEMP": str(directory / "remote"),
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                details = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 0 if content == "1\n" else 2, details)
+                self.assertIn("changed=0", details)
+                self.assertIn("failed=0" if content == "1\n" else "failed=1", details)
+                self.assertIn("skipped=0", details)
+                self.assertFalse(invocation.exists(), details)
+                if content is None:
+                    self.assertIn(read_task["name"], details)
+                    self.assertNotIn(assert_task["name"], details)
+                    self.assertFalse(enforce.exists(), details)
+                else:
+                    self.assertIn(assert_task["name"], details)
+                    self.assertEqual(enforce.read_text(), content)
+                    if content != "1\n":
+                        self.assertIn("Effective SELinux mode must be enforcing", details)
+
     def test_installed_schema_and_default_driver(self):
         for path, config in self.scenarios():
             with self.subTest(scenario=path.parent.name):
@@ -320,6 +420,7 @@ class MoleculeTests(unittest.TestCase):
             "ansible.builtin.package_facts",
             "ansible.builtin.service_facts",
             "ansible.builtin.setup",
+            "ansible.builtin.slurp",
             "ansible.builtin.stat",
             "ansible.builtin.wait_for_connection",
         }
