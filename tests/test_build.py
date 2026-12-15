@@ -177,15 +177,6 @@ def test_macos_forwards_default_and_explicit_versions_to_assembly_helper(args, v
     assert "/scripts/build.sh>" not in commands
 
 
-def test_workflow_defaults_to_fedora_45_and_keeps_44_selectable():
-    workflow = yaml.load((ROOT / ".github/workflows/build.yml").read_text(), Loader=yaml.BaseLoader)
-    version = workflow["on"]["workflow_dispatch"]["inputs"]["version"]
-    assert version["default"] == "45"
-    assert Counter(version["options"]) == Counter(["44", "45"])
-    assert workflow["jobs"]["build"]["env"]["FEDORA_VERSION"] == "${{ inputs.version || '45' }}"
-    assert "inputs.version || '45'" in workflow["concurrency"]["group"]
-
-
 def test_rejects_cross_architecture_before_sync():
     result, commands = invoke(args=("44", "aarch64"))
     assert result.returncode != 0

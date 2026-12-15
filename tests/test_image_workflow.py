@@ -94,6 +94,7 @@ def test_build_keeps_default_release_and_manual_version_selection(build):
     assert selection["default"] == "45"
     assert selection["type"] == "choice"
     assert Counter(selection["options"]) == Counter(["45", "44"])
+    assert "inputs.version || '45'" in build["concurrency"]["group"]
     job = build["jobs"]["build"]
     assert job["env"]["FEDORA_VERSION"] == "${{ inputs.version || '45' }}"
     assert 'mise run build "$FEDORA_VERSION" "$BUILD_ARCH"' in [step.get("run") for step in job["steps"]]
