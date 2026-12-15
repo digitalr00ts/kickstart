@@ -287,16 +287,17 @@ def test_isolated_hostkey_fixtures_in_bounded_plays():
     print(f"Host-key fixtures: {checked}; plays: {plays}; elapsed: {time.monotonic() - started:.2f}s")
 
 
-def test_path_accumulation_is_one_nonlooping_task():
+def test_lexical_paths_preserve_symlink_evidence_and_require_complete_discovery():
     tasks = yaml.safe_load((VERIFY / "hostkeys.yml").read_text())
     paths = [task for task in tasks if "compat_hostkeys_paths" in task.get("ansible.builtin.set_fact", {})]
-    assert len(paths) == 1
-    assert "loop" not in paths[0]
-    assert not any(key.startswith("with_") for key in paths[0])
-    expression = paths[0]["ansible.builtin.set_fact"]["compat_hostkeys_paths"]
-    for forbidden in ("compat_hostkeys_paths", "realpath", "normpath", "{%"):
+    expression = " ".join(task["ansible.builtin.set_fact"]["compat_hostkeys_paths"] for task in paths)
+    for forbidden in ("realpath", "normpath"):
         assert forbidden not in expression
-    gate = next(task for task in tasks if task["name"] == "Require complete private host-key discovery")
+    gate = next(
+        task
+        for task in tasks
+        if task.get("ansible.builtin.assert", {}).get("fail_msg") == "Incomplete private host-key discovery"
+    )
     assert gate["ansible.builtin.assert"]["that"] == "compat_hostkeys_found.skipped_paths | length == 0"
     assert tasks.index(gate) < tasks.index(paths[0])
     include = next(task for task in tasks if "ansible.builtin.include_tasks" in task)

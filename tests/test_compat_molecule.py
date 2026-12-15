@@ -2,6 +2,7 @@
 
 import base64
 import copy
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,11 @@ from molecule.model.schema_v3 import validate
 from ansible_helpers import COMPAT, expected_outcome, run_ansible
 
 ROOT = Path(__file__).resolve().parents[1]
+PROTECTED_POLICY = [
+    {"path": "/etc/ssh", "type": "directory", "mode": "0755"},
+    {"path": "/etc/shadow", "type": "file", "mode": "0000"},
+    {"path": "/etc/sudoers", "type": "file", "mode": "0440"},
+]
 
 
 def load(name):
@@ -110,7 +116,7 @@ def test_native_policy_checks_precede_compatibility_evidence():
 
 
 @pytest.mark.ansible
-def test_aide_listing_gates_both_checksum_stages():
+def test_aide_listing_gates_both_checksum_stages():  # noqa: PLR0915 -- Keep both real downstream stages visible.
     validation = load("tasks/verify/aide.yml")[0]
     command = validation["ansible.builtin.shell"]
     assert shlex.split(command) == [
@@ -125,7 +131,12 @@ def test_aide_listing_gates_both_checksum_stages():
     assert "failed_when" not in validation
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
-        checks, markers = [], []
+        database = directory / "aide.db.gz"
+        database.write_bytes(b"disposable database fixture\n")
+        digest = hashlib.sha256(database.read_bytes()).hexdigest()
+        baseline = directory / "expected.sha256"
+        baseline.write_text(digest)
+        checks, outputs = [], []
         for stage, filename in enumerate(("side_effect.yml", "tasks/verify/outcomes.yml")):
             tasks = load(filename)[0]["tasks"] if filename == "side_effect.yml" else load(filename)
             index = next(
@@ -138,40 +149,87 @@ def test_aide_listing_gates_both_checksum_stages():
                 aide = root / "aide"
                 aide.write_text(
                     f"#!{sys.executable}\nimport sys\n"
+                    f"assert sys.argv[1:] == ['--list', '--config={root / 'aide.conf'}', "
+                    f"'--before=database_in=file:{database}']\n"
                     "print('private database listing')\n"
                     f"print('database diagnostic', file=sys.stderr)\nsys.exit({status})\n"
                 )
                 aide.chmod(0o700)
                 shared = copy.deepcopy(validation)
-                shared["ansible.builtin.shell"] = command.replace("/usr/sbin/aide", shlex.quote(str(aide)))
+                shared["ansible.builtin.shell"] = (
+                    command.replace("/usr/sbin/aide", shlex.quote(str(aide)))
+                    .replace("/etc/aide.conf", shlex.quote(str(root / "aide.conf")))
+                    .replace("/var/lib/aide/aide.db.gz", shlex.quote(str(database)))
+                )
                 included = root / tasks[index]["ansible.builtin.include_tasks"]
                 included.parent.mkdir(parents=True, exist_ok=True)
                 included.write_text(yaml.safe_dump([shared]))
-                marker = root / "snapshot"
-                markers.append((marker, status == 0))
+                output = root / ("baseline.sha256" if stage == 0 else "guest.json")
+                outputs.append((output, stage, status == 0))
+                downstream = copy.deepcopy(tasks[index + 1 :])
+                downstream[0]["ansible.builtin.stat"]["path"] = str(database)
+                if stage == 0:
+                    downstream[-1]["ansible.builtin.copy"]["dest"] = str(output)
+                else:
+                    report = copy.deepcopy(load("verify.yml")[-1]["tasks"][-1])
+                    report["ansible.builtin.copy"]["dest"] = str(output)
+                    downstream.append(report)
+                register = downstream[0]["register"]
+                checks.append({"ansible.builtin.set_fact": {register: {"unreached": True}}})
                 checks.extend(
                     expected_outcome(
                         f"AIDE stage {stage} status {status}",
                         [
                             {**tasks[index], "ansible.builtin.include_tasks": str(included)},
-                            {
-                                "name": "Record checksum stage reached",
-                                "ansible.builtin.copy": {"dest": str(marker), "content": "reached", "mode": "0600"},
-                            },
+                            *downstream,
                         ],
                         error="database diagnostic" if status else None,
                         failed_task=validation["name"] if status else None,
                     )
                 )
+                checks.append(
+                    {
+                        "ansible.builtin.assert": {
+                            "that": (
+                                f"{register} == {{'unreached': true}}"
+                                if status
+                                else f"{register}.stat.checksum == '{digest}'"
+                            )
+                        }
+                    }
+                )
         playbook = directory / "check.yml"
-        playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": checks}]))
-        completed = run_ansible(directory, playbook)
+        playbook.write_text(
+            yaml.safe_dump(
+                [
+                    {
+                        "hosts": "localhost",
+                        "gather_facts": False,
+                        "vars": {"ansible_facts": {"distribution_version": "45", "architecture": "aarch64"}},
+                        "tasks": checks,
+                    }
+                ]
+            )
+        )
+        completed = run_ansible(directory, playbook, {"COMPAT_AIDE_BASELINE": str(baseline)})
         details = completed.stdout + completed.stderr
         assert completed.returncode == 0, details
         assert "private database listing" not in details
         assert re.search(r"rescued=4\s", details), details
-        for marker, expected in markers:
-            assert marker.exists() == expected, details
+        for output, stage, expected in outputs:
+            assert output.exists() == expected, details
+            if expected:
+                assert output.stat().st_mode & 0o777 == 0o600
+                if stage == 0:
+                    assert output.read_text() == digest
+                else:
+                    assert json.loads(output.read_text()) == {
+                        "verification": "passed",
+                        "fedora_release": "45",
+                        "architecture": "aarch64",
+                    }
+        assert database.read_bytes() == b"disposable database fixture\n"
+        assert baseline.read_text() == digest
 
 
 def test_real_aide_lists_valid_database_and_rejects_garbage():
@@ -428,45 +486,53 @@ def test_real_verify_chain_blocks_success_marker_when_outcomes_fail():
 
 
 @pytest.mark.ansible
-def test_protected_paths_require_explicit_types_without_reading_contents():
+def test_protected_paths_require_explicit_types_without_reading_contents():  # noqa: PLR0912, PLR0915 -- Explicit metadata cases.
     tasks = load("tasks/verify/outcomes.yml")
     inspect = next(task for task in tasks if task["name"] == "Inspect protected paths")
     validate = next(task for task in tasks if task["name"] == "Assert protected ownership and permissions")
     for flag in ("follow", "get_checksum", "get_mime", "get_attributes"):
         assert inspect["ansible.builtin.stat"][flag] is False
-    assert {item["path"]: item["type"] for item in inspect["loop"]} == {
-        "/etc/ssh": "directory",
-        "/etc/shadow": "file",
-        "/etc/sudoers": "file",
-    }
+    assert sorted(inspect["loop"], key=lambda item: item["path"]) == sorted(
+        PROTECTED_POLICY, key=lambda item: item["path"]
+    )
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         checks = []
         cases = [
-            ("directory", "directory", "0755", True),
-            ("file", "directory", "0755", False),
-            ("file", "file", "0440", True),
-            ("directory", "file", "0440", False),
-            ("symlink", "file", "0440", False),
-            ("dangling", "file", "0440", False),
-            ("missing", "file", "0440", False),
-            ("file", "file", "0000", True),
+            *[(policy, "valid") for policy in PROTECTED_POLICY],
+            (PROTECTED_POLICY[0], "wrong-type"),
+            (PROTECTED_POLICY[1], "wrong-type"),
+            *[(PROTECTED_POLICY[1], case) for case in ("symlink", "dangling", "missing", "uid", "gid", "mode")],
         ]
-        for index, (kind, expected, mode, valid) in enumerate(cases):
+        snapshots = {}
+        for index, (policy, case) in enumerate(cases):
+            kind = policy["type"]
+            if case == "wrong-type":
+                kind = "file" if kind == "directory" else "directory"
+            elif case in {"symlink", "dangling", "missing"}:
+                kind = case
+            ownership = {"uid": int(case == "uid"), "gid": int(case == "gid")}
+            mode = policy["mode"] if case != "mode" else f"{int(policy['mode'], 8) ^ 0o020:04o}"
+            valid = case == "valid"
             source = directory / f"protected-{index}"
             if kind == "directory":
                 source.mkdir()
             elif kind in {"symlink", "dangling"}:
                 target = directory / f"target-{index}"
                 if kind == "symlink":
-                    target.write_text("private fixture contents")
-                source.symlink_to(target)
+                    if policy["type"] == "directory":
+                        target.mkdir()
+                    else:
+                        target.write_text("private fixture contents")
+                    target.chmod(int(policy["mode"], 8))
+                source.symlink_to(target, target_is_directory=policy["type"] == "directory")
             elif kind == "file":
                 source.write_text("private fixture contents")
             if kind in {"directory", "file"}:
                 source.chmod(int(mode, 8))
             probe = copy.deepcopy(inspect)
-            probe["loop"] = [{"path": str(source), "type": expected, "mode": mode}]
+            probe["loop"] = [{**policy, "path": str(source)}]
+            snapshots[source] = source.lstat() if kind != "missing" else None
             checks.extend(
                 [
                     {"ansible.builtin.set_fact": {"protected_case_passed": False}},
@@ -479,7 +545,8 @@ def test_protected_paths_require_explicit_types_without_reading_contents():
                                 "ansible.builtin.set_fact": {
                                     "protected_paths": {
                                         "results": "{{ protected_paths.results | map('combine', "
-                                        "{'stat': {'uid': 0, 'gid': 0}}, recursive=true) | list }}",
+                                        + json.dumps({"stat": ownership})
+                                        + ", recursive=true) | list }}",
                                     }
                                 },
                             },
@@ -502,12 +569,24 @@ def test_protected_paths_require_explicit_types_without_reading_contents():
             )
         playbook = directory / "protected.yml"
         playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": checks}]))
-        completed = run_ansible(directory, playbook)
+        completed = run_ansible(directory, playbook, timeout=120)
         details = completed.stdout + completed.stderr
         assert completed.returncode == 0, details
         assert "changed=0" in details
         assert "private fixture contents" not in details
-        for source in directory.glob("protected-*"):
+        assert re.search(r"rescued=8\s", details), details
+        for source, before in snapshots.items():
+            if before is None:
+                assert not source.exists()
+            else:
+                after = source.lstat()
+                assert (after.st_mode, after.st_uid, after.st_gid, after.st_mtime_ns, after.st_ctime_ns) == (
+                    before.st_mode,
+                    before.st_uid,
+                    before.st_gid,
+                    before.st_mtime_ns,
+                    before.st_ctime_ns,
+                )
             if source.is_dir() and not source.is_symlink():
                 source.chmod(0o755)
 
@@ -565,9 +644,17 @@ def test_outcome_assertions_accept_valid_and_reject_invalid_results():
         "protected_paths": {
             "results": [
                 {
-                    "stat": {"exists": True, "isdir": True, "uid": 0, "gid": 0, "mode": "0755"},
-                    "item": {"path": "/etc/ssh", "type": "directory", "mode": "0755"},
+                    "stat": {
+                        "exists": True,
+                        "isdir": policy["type"] == "directory",
+                        "isreg": policy["type"] == "file",
+                        "uid": 0,
+                        "gid": 0,
+                        "mode": policy["mode"],
+                    },
+                    "item": policy,
                 }
+                for policy in PROTECTED_POLICY
             ]
         },
         "aide_after": {"stat": {"isreg": True, "size": 10, "checksum": "a" * 64}},
@@ -577,14 +664,6 @@ def test_outcome_assertions_accept_valid_and_reject_invalid_results():
         "independent_ssh": {"stdout": "admin"},
         "core_pattern": {"content": base64.b64encode(b"core\n").decode()},
         "aide_after": {"stat": {"isreg": True, "size": 10, "checksum": "b" * 64}},
-        "protected_paths": {
-            "results": [
-                {
-                    "stat": {"exists": True, "isdir": True, "uid": 1, "gid": 0, "mode": "0755"},
-                    "item": {"path": "/etc/ssh", "type": "directory", "mode": "0755"},
-                }
-            ]
-        },
     }
     bad_services = copy.deepcopy(facts)
     bad_services["services"]["chronyd.service"]["status"] = "disabled"
@@ -600,7 +679,6 @@ def test_outcome_assertions_accept_valid_and_reject_invalid_results():
         "sudo-identity",
         "core-pattern",
         "aide-checksum",
-        "protected-owner",
         "disabled-service",
         "missing-aide",
     ]
@@ -609,7 +687,6 @@ def test_outcome_assertions_accept_valid_and_reject_invalid_results():
         "independent_ssh": "Assert fresh sudo identity",
         "core_pattern": "Assert live core dumps are disabled",
         "aide_after": "Assert second converge preserves active AIDE baseline",
-        "protected_paths": "Assert protected ownership and permissions",
         "disabled service": "Assert role services are enabled and running",
         "missing AIDE": "Assert second converge preserves active AIDE baseline",
     }
@@ -643,6 +720,6 @@ def test_outcome_assertions_accept_valid_and_reject_invalid_results():
         result = run_ansible(directory, playbook, {"COMPAT_AIDE_BASELINE": str(baseline)})
         details = result.stdout + result.stderr
         assert result.returncode == 0, details
-        assert re.search(r"rescued=7\s", details), details
+        assert re.search(r"rescued=6\s", details), details
         for scenario_id, (name, _) in zip(scenario_ids, cases, strict=True):
             assert f"TASK [Require outcome: {scenario_id} ({name})]" in details, details
