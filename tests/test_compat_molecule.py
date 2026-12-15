@@ -249,8 +249,7 @@ def test_independent_ssh_remote_command_requires_noninteractive_umask(mask):
 
 
 @pytest.mark.ansible
-@pytest.mark.parametrize("failed_command", ["none", "ssh", "sftp"], ids=["success", "ssh-failure", "sftp-failure"])
-def test_local_access_shims_propagate_ssh_and_sftp_failures(failed_command):
+def test_local_access_shims_propagate_ssh_and_sftp_failures():
     tasks = [
         task
         for task in load("tasks/verify/outcomes.yml")
@@ -258,17 +257,42 @@ def test_local_access_shims_propagate_ssh_and_sftp_failures(failed_command):
     ]
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
-        receipt = directory / "sftp.json"
-        for command in ("ssh", "sftp"):
-            shim = directory / command
-            shim.write_text(
-                f"#!{sys.executable}\nimport json, sys\nfrom pathlib import Path\n"
-                f"if {command == 'sftp'!r}:\n"
-                f"    Path({str(receipt)!r}).write_text(json.dumps([sys.argv[1:], sys.stdin.read()]))\n"
-                f"print({'root' if command == 'ssh' else ''!r})\n"
-                f"sys.exit({19 if failed_command == command else 0})\n"
+        checks = []
+        cases = [("success", "none"), ("ssh-failure", "ssh"), ("sftp-failure", "sftp")]
+        for name, failed_command in cases:
+            case_directory = directory / name
+            case_directory.mkdir()
+            for command in ("ssh", "sftp"):
+                receipt = case_directory / f"{command}.json"
+                shim = case_directory / command
+                shim.write_text(
+                    f"#!{sys.executable}\nimport json, sys\nfrom pathlib import Path\n"
+                    f"stdin = sys.stdin.read() if {command == 'sftp'!r} else ''\n"
+                    f"Path({str(receipt)!r}).write_text(json.dumps([sys.argv[1:], stdin]))\n"
+                    f"print({'root' if command == 'ssh' else ''!r})\n"
+                    f"sys.exit({19 if failed_command == command else 0})\n"
+                )
+                shim.chmod(0o700)
+            checks.append(
+                {
+                    "ansible.builtin.set_fact": {
+                        "ansible_port": 2345,
+                        "ansible_private_key_file": "/private/key",
+                        "independent_ssh": {},
+                    }
+                }
             )
-            shim.chmod(0o700)
+            checks.extend(
+                expected_outcome(
+                    name,
+                    copy.deepcopy(tasks),
+                    error=None if failed_command == "none" else "non-zero return code",
+                    failed_task=None
+                    if failed_command == "none"
+                    else tasks[0 if failed_command == "ssh" else 2]["name"],
+                    environment={"PATH": str(case_directory)},
+                )
+            )
         playbook = directory / "access.yml"
         playbook.write_text(
             yaml.safe_dump(
@@ -276,21 +300,29 @@ def test_local_access_shims_propagate_ssh_and_sftp_failures(failed_command):
                     {
                         "hosts": "localhost",
                         "gather_facts": False,
-                        "environment": {"PATH": str(directory)},
-                        "vars": {"ansible_port": 2345, "ansible_private_key_file": "/private/key"},
-                        "tasks": tasks,
+                        "tasks": checks,
                     }
                 ]
             )
         )
         result = run_ansible(directory, playbook)
-        assert result.returncode == (0 if failed_command == "none" else 2), result.stdout + result.stderr
-        assert receipt.exists() == (failed_command != "ssh")
-        if receipt.exists():
-            argv, stdin = json.loads(receipt.read_text())
-            assert "2345" in argv
-            assert "/private/key" in argv
-            assert stdin.strip() == "get /etc/os-release /dev/null"
+        details = result.stdout + result.stderr
+        assert result.returncode == 0, details
+        assert re.search(r"rescued=2\s", details), details
+        for name, failed_command in cases:
+            assert f"TASK [Require outcome: {name}]" in details, details
+            case_directory = directory / name
+            assert (case_directory / "ssh.json").exists(), (name, details)
+            receipt = case_directory / "sftp.json"
+            assert receipt.exists() == (failed_command != "ssh"), (name, details)
+            for command in ("ssh", "sftp"):
+                receipt = case_directory / f"{command}.json"
+                if receipt.exists():
+                    argv, stdin = json.loads(receipt.read_text())
+                    assert "2345" in argv, name
+                    assert "/private/key" in argv, name
+                    if command == "sftp":
+                        assert stdin.strip() == "get /etc/os-release /dev/null", name
 
 
 @pytest.mark.ansible
@@ -514,30 +546,7 @@ def test_live_core_policy_uses_slurp_and_rejects_invalid_or_missing_values():
 
 
 @pytest.mark.ansible
-@pytest.mark.parametrize(
-    "name",
-    [
-        "valid",
-        "ansible_host",
-        "independent_ssh",
-        "core_pattern",
-        "aide_after",
-        "protected_paths",
-        "disabled service",
-        "missing AIDE",
-    ],
-    ids=[
-        "valid",
-        "remote-host",
-        "sudo-identity",
-        "core-pattern",
-        "aide-checksum",
-        "protected-owner",
-        "disabled-service",
-        "missing-aide",
-    ],
-)
-def test_outcome_assertions_accept_valid_and_reject_invalid_results(name):
+def test_outcome_assertions_accept_valid_and_reject_invalid_results():
     tasks = [task for task in load("tasks/verify/outcomes.yml") if "ansible.builtin.assert" in task]
     facts = {
         "packages": {name: [] for name in ["openssh-server", "chrony", "rsyslog", "sudo", "aide", "procps-ng"]},
@@ -585,7 +594,36 @@ def test_outcome_assertions_accept_valid_and_reject_invalid_results(name):
         ("disabled service", {"ansible_facts": bad_services}),
     ]
     cases.append(("missing AIDE", {"aide_after": {"stat": {"exists": False}}}))
-    overrides = dict(cases)[name]
+    scenario_ids = [
+        "valid",
+        "remote-host",
+        "sudo-identity",
+        "core-pattern",
+        "aide-checksum",
+        "protected-owner",
+        "disabled-service",
+        "missing-aide",
+    ]
+    failed_tasks = {
+        "ansible_host": "Require disposable loopback inventory for independent access checks",
+        "independent_ssh": "Assert fresh sudo identity",
+        "core_pattern": "Assert live core dumps are disabled",
+        "aide_after": "Assert second converge preserves active AIDE baseline",
+        "protected_paths": "Assert protected ownership and permissions",
+        "disabled service": "Assert role services are enabled and running",
+        "missing AIDE": "Assert second converge preserves active AIDE baseline",
+    }
+    checks = []
+    for scenario_id, (name, overrides) in zip(scenario_ids, cases, strict=True):
+        checks.append({"ansible.builtin.set_fact": copy.deepcopy({**variables, **overrides})})
+        checks.extend(
+            expected_outcome(
+                f"{scenario_id} ({name})",
+                copy.deepcopy(tasks),
+                error=None if name == "valid" else "Assertion failed",
+                failed_task=failed_tasks.get(name),
+            )
+        )
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         baseline = directory / "aide.sha256"
@@ -597,11 +635,14 @@ def test_outcome_assertions_accept_valid_and_reject_invalid_results(name):
                     {
                         "hosts": "localhost",
                         "gather_facts": False,
-                        "vars": {**variables, **overrides},
-                        "tasks": tasks,
+                        "tasks": checks,
                     }
                 ]
             )
         )
         result = run_ansible(directory, playbook, {"COMPAT_AIDE_BASELINE": str(baseline)})
-        assert result.returncode == (0 if name == "valid" else 2), result.stdout + result.stderr
+        details = result.stdout + result.stderr
+        assert result.returncode == 0, details
+        assert re.search(r"rescued=7\s", details), details
+        for scenario_id, (name, _) in zip(scenario_ids, cases, strict=True):
+            assert f"TASK [Require outcome: {scenario_id} ({name})]" in details, details

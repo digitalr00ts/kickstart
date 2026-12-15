@@ -21,6 +21,7 @@ name=${0##*/}
 printf '%s' "$name" >> "$COMMAND_LOG"
 printf ' <%s>' "$@" >> "$COMMAND_LOG"
 printf '\\n' >> "$COMMAND_LOG"
+[[ $name != setenforce ]] || exit 97
 [[ $name != "$FAIL_COMMAND" ]] || exit 1
 case "$name" in
   id) echo "$TEST_UID" ;;
@@ -34,6 +35,7 @@ esac
         for name in (
             "id",
             "selinuxenabled",
+            "setenforce",
             "matchpathcon",
             "semanage",
             "restorecon",

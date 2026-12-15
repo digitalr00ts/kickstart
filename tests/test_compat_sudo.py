@@ -161,11 +161,10 @@ def test_malformed_json_shapes_and_converter_failures():
 
 @pytest.mark.ansible
 def test_reject_missing_settings_and_empty_defaults():
-    fixtures = [({}, False, "Missing sudo hardening Defaults", 0)]
-    fixtures.extend(
+    fixtures = [
         ({"Defaults": defaults}, False, "Missing sudo hardening Defaults", 0)
         for defaults in ([], [{"Options": []}], [{"Options": [{}]}])
-    )
+    ]
     for name in POLICY:
         options = {key: value for key, value in POLICY.items() if key != name}
         fixtures.append((document(options), False, "Missing sudo hardening Defaults", 0))

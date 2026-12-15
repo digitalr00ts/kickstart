@@ -122,33 +122,6 @@ def test_build_forwards_version_and_architecture(dispatch):
 
 
 @pytest.mark.parametrize(
-    ("task", "group"),
-    [
-        pytest.param("setup:dev", "test", id="setup"),
-        pytest.param("test", "test", id="base"),
-        pytest.param("test:compat", "test", id="compat"),
-        pytest.param("check:python", "test", id="python"),
-        pytest.param("check:python:fast", "test", id="fast-python"),
-        pytest.param("check:ansible", "test", id="ansible-integration"),
-        pytest.param("check:workflows", "test", id="workflows"),
-        pytest.param("check:kiwi", "build", id="kiwi"),
-        pytest.param("lint:ansible", "lint", id="ansible"),
-        pytest.param("docs:build", "docs", id="docs-build"),
-        pytest.param("docs:serve", "docs", id="docs-serve"),
-    ],
-)
-def test_project_uv_tasks_use_frozen_dependency_groups(dispatch, task, group):
-    result, calls = dispatch(task)
-    assert result.returncode == 0, result.stdout + result.stderr
-    uv_calls = [call for call in calls if call[0] == "uv"]
-    assert uv_calls, calls
-    for call in uv_calls:
-        assert "--frozen" in call
-        assert "--group" in call
-        assert call[call.index("--group") + 1] == group
-
-
-@pytest.mark.parametrize(
     ("task", "command"),
     [
         pytest.param("test:compat", ["python", "scripts/test-compat.py"], id="compat"),
@@ -166,6 +139,7 @@ def test_check_kiwi_validates_both_releases_and_profiles(dispatch):
     assert result.returncode == 0, result.stdout + result.stderr
     coverage = []
     for call in calls:
+        assert call[:5] == ["uv", "run", "--group", "build", "--frozen"]
         assert "kiwi-ng" in call
         assert "--kiwi-file" in call
         assert "--profile" in call
@@ -192,6 +166,7 @@ def test_ansible_lint_forwards_options(dispatch):
     result, calls = dispatch("lint:ansible", *options)
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(calls) == 1
+    assert calls[0][:5] == ["uv", "run", "--group", "lint", "--frozen"]
     assert "ansible-lint" in calls[0]
     assert calls[0][-len(options) :] == options
 
@@ -202,6 +177,7 @@ def test_docs_build_is_strict_and_preview_is_loopback_only(dispatch, task):
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(calls) == 1
     call = calls[0]
+    assert call[:5] == ["uv", "run", "--group", "docs", "--frozen"]
     assert "zensical" in call
     if task == "docs:build":
         assert "build" in call

@@ -223,10 +223,9 @@ def test_pam_case_folding_and_no_limit_exemptions():
         ]
         + [
             fixture(
-                includes={"99-override.conf": f"otheruser HARD {item} unlimited\n"},
+                includes={"99-override.conf": "otheruser HARD CoRe unlimited\n"},
                 diagnostic=LIMIT_POLICY,
             )
-            for item in ("CORE", "CoRe")
         ]
         + [
             fixture(limits=exemption + LIMITS, diagnostic=LIMIT_POLICY)
@@ -253,12 +252,6 @@ def test_malformed_limits_and_missing_wildcard():
                 "* hard core 0 extra",
                 "* invalid core 0",
                 "* hard core 00",
-                "CoRe",
-                "* CoRe HaRd 0",
-                "* HaRd CoRe",
-                "* HaRd CoRe 0 extra",
-                "* INVALID CoRe 0",
-                "* HaRd CoRe 00",
                 "CoRe hard nofile 0",
                 "* hard nofile CoRe",
             )

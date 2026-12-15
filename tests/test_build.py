@@ -155,21 +155,18 @@ def test_native_linux_uses_absolute_kiwi_without_sudo_uv():
     assert "/bin/python>" in commands
     assert "sudo <uv>" not in commands
     assert "out with spaces/x86_64" in result.stdout
+    assert "<45> <x86_64>" in commands
 
 
-@pytest.mark.parametrize(
-    ("args", "version"), [((), "45"), (("44",), "44"), (("45",), "45")], ids=["default-45", "44-44", "45-45"]
-)
-def test_linux_selects_requested_description_and_defaults_to_45(args, version):
+@pytest.mark.parametrize(("args", "version"), [(("44",), "44"), (("45",), "45")], ids=["44-44", "45-45"])
+def test_linux_selects_requested_description(args, version):
     result, commands = invoke(args=args)
     assert result.returncode == 0, result.stderr
     assert f"<{version}> <x86_64>" in commands
 
 
-@pytest.mark.parametrize(
-    ("args", "version"), [((), "45"), (("44",), "44"), (("45",), "45")], ids=["default-45", "44-44", "45-45"]
-)
-def test_macos_forwards_default_and_explicit_versions_to_assembly_helper(args, version):
+@pytest.mark.parametrize(("args", "version"), [(("44",), "44"), (("45",), "45")], ids=["44-44", "45-45"])
+def test_macos_forwards_explicit_versions_to_assembly_helper(args, version):
     result, commands = invoke(system="Darwin", arch="arm64", args=args)
     assert result.returncode == 0, result.stderr
     assert f"<{version}> <aarch64>" in commands
@@ -226,9 +223,12 @@ def test_linux_export_and_publication_failures_retain_source(failure):
     assert "Artifacts:" not in result.stdout
 
 
-def test_macos_exports_from_guest_staging():
+def test_macos_forwards_default_version_and_exports_from_guest_staging():
     result, commands = invoke(system="Darwin", arch="arm64")
     assert result.returncode == 0, result.stderr
+    assert "<45> <aarch64>" in commands
+    assert "/scripts/build-linux.sh>" in commands
+    assert "/scripts/build.sh>" not in commands
     assert "<kiwi-builder>" in commands
     assert "<UV_PROJECT_ENVIRONMENT=/opt/kiwi-build/.venv>" in commands
     assert "KIWI_LIMA_CACHE" not in commands
@@ -289,6 +289,8 @@ def test_macos_failure_before_assembly_removes_host_staging(options):
     assert "<--> <rm>" not in commands
     assert "Build staging retained" not in result.stderr
     assert "Artifacts:" not in result.stdout
+    if options.get("fail") == "lima":
+        assert "<start>" not in commands
 
 
 @pytest.mark.parametrize("failure", ["race", "publish-race"], ids=["race", "publish-race"])
@@ -336,6 +338,16 @@ def test_stopped_lima_instance_is_started():
     assert "<start> <--tty=false> <kiwi-builder>" in commands
 
 
+@pytest.fixture(scope="module")
+def tar_version():
+    return subprocess.run(
+        ["tar", "--version"],  # noqa: S607 -- Inspect the same native tar used by the workflow step.
+        capture_output=True,
+        timeout=10,
+        check=True,
+    ).stdout
+
+
 @pytest.mark.skipif(not (shutil.which("tar") and shutil.which("zstd")), reason="Packaging requires native tar and zstd")
 @pytest.mark.parametrize(
     ("images", "manifests"),
@@ -358,15 +370,10 @@ def test_stopped_lima_instance_is_started():
         pytest.param(("first.qcow2", "second.qcow2"), (), id="ambiguous-image"),
     ],
 )
-def test_workflow_package_members_preserve_basenames_and_optional_manifests(images, manifests):
+def test_workflow_package_members_preserve_basenames_and_optional_manifests(images, manifests, tar_version):
     workflow = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
     (step,) = [step for step in workflow["jobs"]["build"]["steps"] if step.get("id") == "package"]
-    tar_version = subprocess.run(
-        ["tar", "--version"],  # noqa: S607 -- Inspect the same native tar used by the workflow step.
-        capture_output=True,
-        timeout=10,
-        check=True,
-    ).stdout
+
     with tempfile.TemporaryDirectory() as tmp:
         if len(images) == 1 and b"GNU tar" not in tar_version:
             pytest.skip("The unchanged workflow requires GNU tar -I; BSD tar uses -I for an input-file list")
@@ -456,12 +463,6 @@ def test_export_rejects_ambiguous_or_missing_image(count):
             check=False,
         )
         assert result.returncode != 0
-
-
-def test_lima_error_is_not_treated_as_absent():
-    result, commands = invoke(system="Darwin", arch="arm64", fail="lima")
-    assert result.returncode != 0
-    assert "<start>" not in commands
 
 
 def test_rejects_unsupported_host():
