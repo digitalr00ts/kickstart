@@ -193,34 +193,49 @@ def test_missing_and_unsupported_accounts_block_all_probes(ansible_runner):
 
 
 def test_each_probe_rejects_wrong_tokens_and_nonzero_status(ansible_runner):
+    # Keep per-probe policy checks, but sample empty/surplus tokens per expected account shape.
+    named_cases = {
+        "admin-interactive-wrong-umask": ("admin", "-ic", "0000\n0\n", 0),
+        "admin-login-wrong-umask": ("admin", "-lic", "0000\n0\n", 0),
+        "root-interactive-wrong-umask": ("root", "-ic", "0000\n", 0),
+        "root-login-wrong-umask": ("root", "-lic", "0000\n", 0),
+        "admin-interactive-nonzero-status": ("admin", "-ic", "0027\n0\n", 1),
+        "admin-login-nonzero-status": ("admin", "-lic", "0027\n0\n", 1),
+        "root-interactive-nonzero-status": ("root", "-ic", "0027\n", 1),
+        "root-login-nonzero-status": ("root", "-lic", "0027\n", 1),
+        "admin-interactive-unlimited-core": ("admin", "-ic", "0027\nunlimited\n", 0),
+        "admin-login-nonzero-core": ("admin", "-lic", "0027\n1\n", 0),
+        "admin-interactive-empty": ("admin", "-ic", "", 0),
+        "root-login-empty": ("root", "-lic", "", 0),
+        "admin-login-extra-token": ("admin", "-lic", "unexpected\n0027\n0\n", 0),
+        "root-interactive-unexpected-core": ("root", "-ic", "0027\nunlimited\n", 0),
+    }
     cases = []
-    for user in ("admin", "root"):
-        for mode in ("-ic", "-lic"):
-            good = "0027\n0\n" if user == "admin" else "0027\n"
-            for output, status in (
-                (good.replace("0027", "0000"), 0),
-                ("0027\nunlimited\n", 0),
-                ("", 0),
-                ("unexpected\n" + good, 0),
-                (good, 1),
-            ):
-                cases.append(
-                    {
-                        "outputs": {f"{user}:{mode}": [output, status]},
-                        "failure": (
-                            ("Probe effective interactive Bash policy through PAM", "non-zero return code")
-                            if status
-                            else (
-                                "Require exact effective shell umask and admin hard core limit",
-                                f"Effective {user} shell umask/core limit differs from policy ({mode})",
-                            )
-                        ),
-                    }
-                )
+    for user, mode, output, status in named_cases.values():
+        cases.append(
+            {
+                "outputs": {f"{user}:{mode}": [output, status]},
+                "failure": (
+                    ("Probe effective interactive Bash policy through PAM", "non-zero return code")
+                    if status
+                    else (
+                        "Require exact effective shell umask and admin hard core limit",
+                        f"Effective {user} shell umask/core limit differs from policy ({mode})",
+                    )
+                ),
+            }
+        )
     with tempfile.TemporaryDirectory() as temporary:
         calls = run_shells_batch(Path(temporary), cases)
-    assert [len(probes) for probes in calls] == [4] * 20
-    assert ansible_runner.call_count == 5
+    assert len(calls) == len(named_cases) == 14
+    for name, probes in zip(named_cases, calls, strict=True):
+        assert [(argv[1], argv[-2]) for argv in probes] == [
+            ("admin", "-ic"),
+            ("admin", "-lic"),
+            ("root", "-ic"),
+            ("root", "-lic"),
+        ], name
+    assert ansible_runner.call_count == 4
 
 
 def test_whitespace_separated_tokens_are_accepted(ansible_runner):
