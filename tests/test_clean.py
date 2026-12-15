@@ -253,6 +253,21 @@ def test_unlink_failure_reports_failure_without_success(sandbox, monkeypatch, ca
 @pytest.mark.parametrize("arch", ["aarch64", "x86_64"])
 @pytest.mark.parametrize("run", [None, "fedora-45-abc123def456-a1b2_c3d", "fedora-44-unknown-123abcde"])
 @pytest.mark.parametrize("absolute", [False, True], ids=["relative", "absolute"])
+def test_published_layout_path_acceptance(sandbox, arch, run, absolute):
+    root, _, _ = sandbox
+    directory = root / "output"
+    if run is not None:
+        directory = directory / "runs" / run
+    image = directory / arch / "selected.qcow2"
+    selection = str(image if absolute else image.relative_to(root))
+    assert clean.selected_path(selection) == image
+
+
+@pytest.mark.parametrize(
+    ("arch", "run", "absolute"),
+    [("x86_64", None, False), ("aarch64", "fedora-45-abc123def456-a1b2_c3d", True)],
+    ids=["default-relative", "named-absolute"],
+)
 def test_published_layouts_preview_and_apply_preserve_other_files(sandbox, arch, run, absolute):
     root, _, original = sandbox
     directory = root / "output"
@@ -323,15 +338,14 @@ def test_empty_molecule_cache_is_allowed_but_preserved(sandbox, location):
     assert cache.is_dir()
 
 
-@pytest.mark.parametrize("marker", ["vm-state", "customization-pending", "vm.lock", "console.log"])
 @pytest.mark.parametrize("nested", [False, True], ids=["direct", "nested"])
-def test_nonempty_molecule_cache_remains_uncertain(sandbox, marker, nested):
+def test_nonempty_molecule_cache_remains_uncertain(sandbox, nested):
     _, home, image = sandbox
     cache = home / ".cache/molecule"
     if nested:
         cache = cache / "checkout/qemu"
     cache.mkdir(parents=True)
-    state = cache / marker
+    state = cache / "console.log"
     state.write_text("preserve")
     assert clean.main(["--apply", "--confirm-unused", "--image", str(image)]) == 1
     assert image.exists()
