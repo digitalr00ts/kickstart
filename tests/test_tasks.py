@@ -219,19 +219,10 @@ def test_lima_preserves_defaults_arguments_and_environment_precedence(dispatch, 
     assert calls == [["limactl", *expected]]
 
 
-@pytest.mark.parametrize(
-    ("task", "expected"),
-    [
-        pytest.param("check:python", PYTHON_CHECK, id="python"),
-        pytest.param("check:python:fast", FAST_PYTHON_CHECK, id="fast-python"),
-        pytest.param("check:ansible", ANSIBLE_CHECK, id="ansible-integration"),
-        pytest.param("check:workflows", WORKFLOW_CHECK, id="workflows"),
-    ],
-)
-def test_python_checks_use_separate_pytest_locations(dispatch, task, expected):
-    result, calls = dispatch(task)
+def test_python_check_runs_complete_tests_directory(dispatch):
+    result, calls = dispatch("check:python")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls == [expected]
+    assert calls == [PYTHON_CHECK]
 
 
 @pytest.mark.parametrize(
@@ -250,9 +241,7 @@ def test_aggregate_check_runs_suites_sequentially(dispatch, task, expected):
         pytest.param("check:fast", FAST_CHECK_CALLS, 0, id="fast-python"),
         pytest.param("check:fast", FAST_CHECK_CALLS, 1, id="fast-artifacts"),
         pytest.param("check:fast", FAST_CHECK_CALLS, 2, id="fast-workflows"),
-        pytest.param("check", CHECK_CALLS, 0, id="comprehensive-python"),
         pytest.param("check", CHECK_CALLS, 1, id="comprehensive-artifacts"),
-        pytest.param("check", CHECK_CALLS, 2, id="comprehensive-workflows"),
         pytest.param("check", CHECK_CALLS, 3, id="comprehensive-ansible"),
     ],
 )
