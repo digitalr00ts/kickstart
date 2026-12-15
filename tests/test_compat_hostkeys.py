@@ -260,6 +260,7 @@ def run_batch(directory, cases, offset):
     return len(cases)
 
 
+@pytest.mark.ansible
 def test_isolated_hostkey_fixtures_in_bounded_plays():
     cases = [("valid", None)]
     cases.extend(("empty", value) for value in ("", "port 22\nhostkeyagent none"))
@@ -302,6 +303,7 @@ def test_path_accumulation_is_one_nonlooping_task():
     assert include["ansible.builtin.include_tasks"] == "hostkey-parents.yml"
 
 
+@pytest.mark.ansible
 def test_lexical_normalization_preserves_root_dotdot_and_case():
     tasks = yaml.safe_load((VERIFY / "hostkeys.yml").read_text())
     normalize = next(task for task in tasks if "compat_hostkeys_paths" in task.get("ansible.builtin.set_fact", {}))

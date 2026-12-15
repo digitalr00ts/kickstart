@@ -136,6 +136,7 @@ def run_shells_batch(directory, cases):
     return [[json.loads(line) for line in log.read_text().splitlines()] if log.exists() else [] for log in logs]
 
 
+@pytest.mark.ansible
 def test_four_exact_argv_builds_and_no_changes(ansible_runner):
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
@@ -163,6 +164,7 @@ def test_four_exact_argv_builds_and_no_changes(ansible_runner):
         assert calls == expected
 
 
+@pytest.mark.ansible
 def test_missing_and_unsupported_accounts_block_all_probes(ansible_runner):
     cases = []
     for user in ("admin", "root"):
@@ -192,6 +194,7 @@ def test_missing_and_unsupported_accounts_block_all_probes(ansible_runner):
     assert ansible_runner.call_count == 2
 
 
+@pytest.mark.ansible
 def test_each_probe_rejects_wrong_tokens_and_nonzero_status(ansible_runner):
     # Keep per-probe policy checks, but sample empty/surplus tokens per expected account shape.
     named_cases = {
@@ -238,6 +241,7 @@ def test_each_probe_rejects_wrong_tokens_and_nonzero_status(ansible_runner):
     assert ansible_runner.call_count == 4
 
 
+@pytest.mark.ansible
 def test_whitespace_separated_tokens_are_accepted(ansible_runner):
     with tempfile.TemporaryDirectory() as temporary:
         outputs = {
@@ -250,6 +254,7 @@ def test_whitespace_separated_tokens_are_accepted(ansible_runner):
         assert ansible_runner.call_count == 1
 
 
+@pytest.mark.ansible
 def test_actual_bash_startup_rejects_later_and_sourced_overrides(ansible_runner):
     if not shutil.which("bash") or not Path("/bin/bash").exists():
         pytest.skip("/bin/bash unavailable")

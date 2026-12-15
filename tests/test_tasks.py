@@ -14,8 +14,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_CHECK = ["uv", "run", "--group", "test", "--frozen", "python", "-m", "pytest", "tests"]
 WORKFLOW_CHECK = [*PYTHON_CHECK[:-1], ".github/workflows"]
+FAST_PYTHON_CHECK = [*PYTHON_CHECK, "-m", "not ansible"]
+ANSIBLE_CHECK = [*PYTHON_CHECK, "-m", "ansible"]
 ARTIFACT_CHECK = ["node", "--test", "tests/test_artifact_cleanup.cjs", "tests/test_select_artifact.cjs"]
-CHECK_CALLS = [PYTHON_CHECK, ARTIFACT_CHECK, WORKFLOW_CHECK]
+FAST_CHECK_CALLS = [FAST_PYTHON_CHECK, ARTIFACT_CHECK, WORKFLOW_CHECK]
+CHECK_CALLS = [*FAST_CHECK_CALLS, ANSIBLE_CHECK]
 
 
 @pytest.fixture
@@ -125,6 +128,8 @@ def test_build_forwards_version_and_architecture(dispatch):
         pytest.param("test", "test", id="base"),
         pytest.param("test:compat", "test", id="compat"),
         pytest.param("check:python", "test", id="python"),
+        pytest.param("check:python:fast", "test", id="fast-python"),
+        pytest.param("check:ansible", "test", id="ansible-integration"),
         pytest.param("check:workflows", "test", id="workflows"),
         pytest.param("check:kiwi", "build", id="kiwi"),
         pytest.param("lint:ansible", "lint", id="ansible"),
@@ -242,6 +247,8 @@ def test_lima_preserves_defaults_arguments_and_environment_precedence(dispatch, 
     ("task", "expected"),
     [
         pytest.param("check:python", PYTHON_CHECK, id="python"),
+        pytest.param("check:python:fast", FAST_PYTHON_CHECK, id="fast-python"),
+        pytest.param("check:ansible", ANSIBLE_CHECK, id="ansible-integration"),
         pytest.param("check:workflows", WORKFLOW_CHECK, id="workflows"),
     ],
 )
@@ -251,17 +258,29 @@ def test_python_checks_use_separate_pytest_locations(dispatch, task, expected):
     assert calls == [expected]
 
 
-def test_aggregate_check_runs_suites_sequentially(dispatch):
-    result, calls = dispatch("check")
+@pytest.mark.parametrize(
+    ("task", "expected"),
+    [pytest.param("check:fast", FAST_CHECK_CALLS, id="fast"), pytest.param("check", CHECK_CALLS, id="comprehensive")],
+)
+def test_aggregate_check_runs_suites_sequentially(dispatch, task, expected):
+    result, calls = dispatch(task)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls == CHECK_CALLS
+    assert calls == expected
 
 
 @pytest.mark.parametrize(
-    "failure_index",
-    [pytest.param(0, id="python"), pytest.param(1, id="artifacts"), pytest.param(2, id="workflows")],
+    ("task", "expected", "failure_index"),
+    [
+        pytest.param("check:fast", FAST_CHECK_CALLS, 0, id="fast-python"),
+        pytest.param("check:fast", FAST_CHECK_CALLS, 1, id="fast-artifacts"),
+        pytest.param("check:fast", FAST_CHECK_CALLS, 2, id="fast-workflows"),
+        pytest.param("check", CHECK_CALLS, 0, id="comprehensive-python"),
+        pytest.param("check", CHECK_CALLS, 1, id="comprehensive-artifacts"),
+        pytest.param("check", CHECK_CALLS, 2, id="comprehensive-workflows"),
+        pytest.param("check", CHECK_CALLS, 3, id="comprehensive-ansible"),
+    ],
 )
-def test_aggregate_check_stops_at_failed_suite(dispatch, failure_index):
-    result, calls = dispatch("check", fail_call=CHECK_CALLS[failure_index])
+def test_aggregate_check_stops_at_failed_suite(dispatch, task, expected, failure_index):
+    result, calls = dispatch(task, fail_call=expected[failure_index])
     assert result.returncode != 0, result.stdout + result.stderr
-    assert calls == CHECK_CALLS[: failure_index + 1]
+    assert calls == expected[: failure_index + 1]

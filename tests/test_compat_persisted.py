@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
 import yaml
 
 from ansible_helpers import COMPAT, expected_outcome, run_ansible
@@ -136,6 +137,7 @@ def test_read_only_native_task_contract():
     assert find["patterns"] == "*.conf"
 
 
+@pytest.mark.ansible
 def test_final_precedence_comments_and_wildcard_dash():
     run_fixtures(
         [
@@ -155,6 +157,7 @@ def test_final_precedence_comments_and_wildcard_dash():
     )
 
 
+@pytest.mark.ansible
 def test_missing_sysctl_and_repeated_invocation_reset():
     run_fixtures(
         [
@@ -171,6 +174,7 @@ def test_missing_sysctl_and_repeated_invocation_reset():
     )
 
 
+@pytest.mark.ansible
 def test_malformed_and_nonexact_sysctl_values():
     malformed = [
         "kernel.core_pattern |/bin/false",
@@ -187,6 +191,7 @@ def test_malformed_and_nonexact_sysctl_values():
     )
 
 
+@pytest.mark.ansible
 def test_conflicting_includes_for_every_domain_and_type():
     run_fixtures(
         [
@@ -207,6 +212,7 @@ def test_conflicting_includes_for_every_domain_and_type():
     )
 
 
+@pytest.mark.ansible
 def test_pam_case_folding_and_no_limit_exemptions():
     run_fixtures(
         [
@@ -235,6 +241,7 @@ def test_pam_case_folding_and_no_limit_exemptions():
     )
 
 
+@pytest.mark.ansible
 def test_malformed_limits_and_missing_wildcard():
     run_fixtures(
         [
@@ -263,6 +270,7 @@ def test_malformed_limits_and_missing_wildcard():
     )
 
 
+@pytest.mark.ansible
 def test_file_boundaries_without_final_newlines():
     run_fixtures(
         [
@@ -286,6 +294,7 @@ def test_file_boundaries_without_final_newlines():
     )
 
 
+@pytest.mark.ansible
 def test_missing_files_and_failed_enumeration():
     run_fixtures(
         [

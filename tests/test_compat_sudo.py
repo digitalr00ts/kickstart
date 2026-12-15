@@ -110,6 +110,7 @@ def test_options_are_validated_once_without_accumulating_facts():
     assert sum("subelements('Options')" in task.get("loop", "") for task in tasks) == 1
 
 
+@pytest.mark.ansible
 def test_valid_globals_unrelated_scopes_and_repeated_invocation():
     scoped = document()
     scoped["Defaults"].extend(
@@ -134,6 +135,7 @@ def test_valid_globals_unrelated_scopes_and_repeated_invocation():
     )
 
 
+@pytest.mark.ansible
 def test_malformed_json_shapes_and_converter_failures():
     fixtures = [(raw, False, "from_json", 0) for raw in ("", "not JSON", '{"Defaults":')]
     fixtures.extend((value, False, "Invalid sudo policy JSON", 0) for value in ([], None, True, 1, '"text"'))
@@ -157,6 +159,7 @@ def test_malformed_json_shapes_and_converter_failures():
     run_fixtures(fixtures)
 
 
+@pytest.mark.ansible
 def test_reject_missing_settings_and_empty_defaults():
     fixtures = [({}, False, "Missing sudo hardening Defaults", 0)]
     fixtures.extend(
@@ -169,6 +172,7 @@ def test_reject_missing_settings_and_empty_defaults():
     run_fixtures(fixtures)
 
 
+@pytest.mark.ansible
 def test_reject_wrong_types_and_superseded_conflicts():
     fixtures = []
     for name, expected in POLICY.items():
@@ -191,6 +195,7 @@ def test_reject_wrong_types_and_superseded_conflicts():
     run_fixtures(fixtures)
 
 
+@pytest.mark.ansible
 def test_real_converter_includes_continuations_and_policy_rejections():
     binary = shutil.which("cvtsudoers")
     if not binary:
@@ -225,6 +230,7 @@ def test_real_converter_includes_continuations_and_policy_rejections():
     run_fixtures(fixtures)
 
 
+@pytest.mark.ansible
 def test_reject_every_protected_scope_even_empty_binding():
     fixtures = []
     for binding in ([], {}, None, "", [{"username": "admin"}], [{"hostname": "ALL"}], [{"command": "/bin/sh"}]):

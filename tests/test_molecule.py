@@ -26,6 +26,7 @@ def scenario(request):
     return path, yaml.safe_load(path.read_text())
 
 
+@pytest.mark.ansible
 @pytest.mark.parametrize(
     ("stdout", "rc", "timeout"),
     [("running", 0, False), ("degraded", 1, False), ("running", 2, False), ("running", 0, True)],
@@ -144,6 +145,7 @@ def test_boot_wait_is_bounded_and_requires_running_state(stdout, rc, timeout):
             assert not (recorded[0]["result"]["changed"]), details
 
 
+@pytest.mark.ansible
 @pytest.mark.parametrize(
     "connection", [None, "10.0.2.2 45678 10.0.2.15 22"], ids=["missing-connection", "checker-failure"]
 )
@@ -198,6 +200,7 @@ def test_security_tasks_fail_on_missing_connection_or_checker_failure(connection
             assert json.loads(receipt.read_text()) == [connection]
 
 
+@pytest.mark.ansible
 def test_selinux_requires_effective_enforcing_mode_without_repair():
     tasks = yaml.safe_load((DEFAULT / "verify-common.yml").read_text())
     (read_task,) = [task for task in tasks if "ansible.builtin.slurp" in task]

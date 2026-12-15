@@ -109,6 +109,7 @@ def test_native_policy_checks_precede_compatibility_evidence():
     assert "ansible.builtin.copy" in report_tasks[-1]
 
 
+@pytest.mark.ansible
 def test_aide_listing_gates_both_checksum_stages():
     validation = load("tasks/verify/aide.yml")[0]
     command = validation["ansible.builtin.shell"]
@@ -247,6 +248,7 @@ def test_independent_ssh_remote_command_requires_noninteractive_umask(mask):
         assert completed.stdout.strip() == ("root" if mask == "0027" else "")
 
 
+@pytest.mark.ansible
 @pytest.mark.parametrize("failed_command", ["none", "ssh", "sftp"], ids=["success", "ssh-failure", "sftp-failure"])
 def test_local_access_shims_propagate_ssh_and_sftp_failures(failed_command):
     tasks = [
@@ -291,6 +293,7 @@ def test_local_access_shims_propagate_ssh_and_sftp_failures(failed_command):
             assert stdin.strip() == "get /etc/os-release /dev/null"
 
 
+@pytest.mark.ansible
 def test_imported_base_play_resolves_real_checker_and_failure_blocks_report():
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
@@ -333,6 +336,7 @@ def test_imported_base_play_resolves_real_checker_and_failure_blocks_report():
         assert not report.exists(), details
 
 
+@pytest.mark.ansible
 def test_real_verify_chain_blocks_success_marker_when_outcomes_fail():
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
@@ -391,6 +395,7 @@ def test_real_verify_chain_blocks_success_marker_when_outcomes_fail():
         assert not report.exists(), details
 
 
+@pytest.mark.ansible
 def test_protected_paths_require_explicit_types_without_reading_contents():
     tasks = load("tasks/verify/outcomes.yml")
     inspect = next(task for task in tasks if task["name"] == "Inspect protected paths")
@@ -475,6 +480,7 @@ def test_protected_paths_require_explicit_types_without_reading_contents():
                 source.chmod(0o755)
 
 
+@pytest.mark.ansible
 def test_live_core_policy_uses_slurp_and_rejects_invalid_or_missing_values():
     tasks = load("tasks/verify/outcomes.yml")
     index = next(i for i, task in enumerate(tasks) if task["name"] == "Read live core dump policy")
@@ -507,6 +513,7 @@ def test_live_core_policy_uses_slurp_and_rejects_invalid_or_missing_values():
         assert re.search(r"rescued=3\s", details), details
 
 
+@pytest.mark.ansible
 @pytest.mark.parametrize(
     "name",
     [

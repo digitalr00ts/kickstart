@@ -18,6 +18,7 @@ test  = [ "molecule~=26.11.1", "pytest>=9.2.0" ]
 
 [tool.pytest.ini_options]
 addopts      = [ "--strict-config", "--strict-markers", "-ra" ]
+markers      = [ "ansible: execute local Ansible integration checks without building images or starting guests" ]
 python_files = [ "test_*.py" ]
 pythonpath   = [ "tests" ]
 testpaths    = [ "tests", ".github/workflows" ]

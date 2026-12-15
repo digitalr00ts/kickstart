@@ -52,6 +52,7 @@ def test_runner_uses_local_unprivileged_inventory_and_isolated_state():
         assert "retry_files_enabled = False" in (directory / "ansible.cfg").read_text()
 
 
+@pytest.mark.ansible
 @pytest.mark.parametrize(
     ("fails", "error", "failed_task", "accepted"),
     [
