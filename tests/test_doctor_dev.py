@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from test_doctor import doctor, invoke
+from doctor_helpers import doctor, invoke
 
 
 @pytest.fixture

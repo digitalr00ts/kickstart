@@ -1,8 +1,5 @@
 """Host doctor regressions; never execute host tools, create files or start guests."""
 
-import contextlib
-import importlib.util
-import io
 import os
 import subprocess
 import sys
@@ -13,14 +10,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-SPEC = importlib.util.spec_from_file_location("doctor", Path(__file__).resolve().parents[1] / "scripts/doctor.py")
-doctor = importlib.util.module_from_spec(SPEC)
-previous = sys.dont_write_bytecode
-try:
-    sys.dont_write_bytecode = True
-    SPEC.loader.exec_module(doctor)
-finally:
-    sys.dont_write_bytecode = previous
+from doctor_helpers import doctor, invoke
+
 vm = doctor.load_helpers()
 load_helpers = doctor.load_helpers
 firmware = vm.firmware
@@ -65,13 +56,6 @@ def host():
             stack.enter_context(patcher)
 
         yield host
-
-
-def invoke(*args):
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        status = doctor.main(list(args))
-    return status, output.getvalue()
 
 
 def checked_tools(host):
