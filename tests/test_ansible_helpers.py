@@ -74,13 +74,15 @@ def test_fixture_wrapper_rejects_unexpected_outcomes_and_unrelated_failures(fail
                 "fail_msg": "expected diagnostic",
             },
         }
-        tasks = expected_outcome(
-            "First fixture",
-            [probe],
-            error=error,
-            failed_task=failed_task,
+        tasks = expected_outcome("Initial success", [{"ansible.builtin.assert": {"that": "true"}}])
+        tasks.extend(
+            expected_outcome(
+                "Outcome fixture",
+                [probe],
+                error=error,
+                failed_task=failed_task,
+            )
         )
-        # A successful fixture must not inherit the prior fixture's rejection state.
         tasks.extend(expected_outcome("Next fixture", [{"ansible.builtin.assert": {"that": "true"}}]))
         playbook = directory / "check.yml"
         playbook.write_text(
