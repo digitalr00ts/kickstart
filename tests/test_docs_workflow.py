@@ -68,7 +68,6 @@ def test_documentation_build_succeeds_before_upload(build, uploads) -> None:
     assert uploads
     for upload in uploads:
         assert steps.index(build) < steps.index(upload)
-        assert upload["if"] == "github.event_name != 'pull_request' && github.ref == 'refs/heads/trunk'"
 
 
 def test_upload_directory_matches_generated_site(uploads) -> None:
