@@ -90,8 +90,8 @@ mise run check
 
 `setup:dev` installs contributor test dependencies and Git hooks; run it after installing the toolchain.
 Run `mise run doctor --scope dev` to diagnose contributor setup without repairs.
-Use `mise run check:fast` for routine feedback, or `mise run validate` for comprehensive source acceptance
-(including fixing hooks, separate Ansible lint and strict docs; no image builds or VM boots).
+Run `mise run check:fast` for routine feedback or `mise run check` for all helper regressions.
+Run `lint`, `lint:ansible` and `docs:build` separately for formatting, Ansible lint and strict documentation checks.
 Choose checks with the [validation table](docs/development.md#choose-validation-by-change).
 `check` aggregates the existing Python, Node artifact and workflow test suites; it does not run hooks.
 See the [Development Guide](docs/development.md#local-validation-commands) for individual checks and hooks,

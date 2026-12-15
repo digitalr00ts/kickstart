@@ -47,10 +47,23 @@ Full hook runs include KIWI description validation, which requires Java/Jing; CI
 | Documentation                        | `mise run docs:build` and `mise run lint`                     | Strict site build plus formatting; review edits                            |
 | Image descriptions or package policy | `mise run check:kiwi`, then build and test                    | Validate both releases/profiles; build and boot natively                   |
 | Build/export or guest lifecycle      | Helper regressions, then `mise run build` and `mise run test` | Report build and guest evidence separately                                 |
-| Complete source acceptance           | `mise run validate`                                           | Sequential `check`, `lint`, `lint:ansible`, `docs:build`; stops on failure |
 
-Use `validate` explicitly; it does not replace `check` in CI and does not build images or boot guests.
-Expect its hook phase to modify files and fail when fixes need review; inspect the diff before rerunning.
+Keep responsibilities distinct: use `check` for repository regressions, `lint` for formatting and static-analysis hooks,
+and `test` to boot and verify a built image.
+Run dedicated Ansible lint and documentation checks separately.
+
+Replace the removed `mise run validate` aggregate with this explicit sequence for complete source acceptance:
+
+```sh
+mise run check &&
+mise run lint &&
+mise run lint:ansible &&
+mise run docs:build
+```
+
+Stop on the first failure.
+Expect the hook phase to modify files and fail when fixes need review; inspect the diff before rerunning.
+These commands do not build images or boot guests.
 
 ## Daily Workflow
 

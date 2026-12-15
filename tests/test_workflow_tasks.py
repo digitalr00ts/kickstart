@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from test_tasks import CHECK_CALLS, dispatch, task_env  # noqa: F401 -- Reuse isolated task-dispatch fixtures.
+from test_tasks import dispatch, task_env  # noqa: F401 -- Reuse isolated task-dispatch fixtures.
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,29 +53,11 @@ def test_opt_in_tasks_forward_arguments(dispatch, task, arguments, expected):  #
     assert calls == [expected]
 
 
-@pytest.mark.parametrize("failure_index", [None, 0, 4, 5, 6])
-def test_validation_stops_on_failure(dispatch, failure_index):  # noqa: F811 -- Pytest fixture.
-    expected = [
-        *CHECK_CALLS,
-        ["prek", "run", "--all-files"],
-        ["uv", "run", "--group", "lint", "--frozen", "ansible-lint"],
-        ["uv", "run", "--group", "docs", "--frozen", "zensical", "build", "--strict"],
-    ]
-    failure = expected[failure_index] if failure_index is not None else None
-    result, calls = dispatch("validate", fail_call=failure)
-    assert (result.returncode == 0) == (failure_index is None), result.stdout + result.stderr
-    assert calls == (expected if failure_index is None else expected[: failure_index + 1])
-
-
-def test_validation_is_explicit_sequential_and_ci_check_is_unchanged():
+def test_task_responsibilities_remain_separate():
     with (ROOT / "mise.toml").open("rb") as stream:
         tasks = tomllib.load(stream)["tasks"]
-    assert tasks["validate"]["run"] == [
-        {"task": "check"},
-        {"task": "lint"},
-        {"task": "lint:ansible"},
-        {"task": "docs:build"},
-    ]
+    assert "validate" not in tasks
+    assert "check:all" not in tasks
     assert tasks["check"]["run"] == [{"task": "check:fast"}, {"task": "check:ansible"}]
     assert tasks["test"]["run"] == "uv run --group test --frozen molecule test -s qemu"
     assert tasks["clean"]["run"] == "uv run --no-project python scripts/clean.py"

@@ -91,10 +91,6 @@ run         = [ { task = "check:fast" }, { task = "check:ansible" } ]
 description = "Measure sequential fast checks without clearing caches (pass --json to persist)"
 run         = "uv run --no-project python scripts/benchmark-checks.py"
 
-[tasks.validate]
-description = "Run comprehensive source checks, fixing hooks, Ansible lint and strict docs sequentially"
-run         = [ { task = "check" }, { task = "lint" }, { task = "lint:ansible" }, { task = "docs:build" } ]
-
 [tasks.lint]
 description = "Run active hooks on all tracked files"
 run         = "prek run --all-files"
