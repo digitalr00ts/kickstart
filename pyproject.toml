@@ -13,8 +13,8 @@ classifiers     = [
 [dependency-groups]
 build = [ "kiwi[markup]~=11.1" ]
 docs  = [ "zensical>=0.1.3" ]
-lint  = [ "ansible-lint~=26.11.1" ]
-test  = [ "molecule~=26.11.1", "pytest>=9.2.0" ]
+lint  = [ "ansible-lint~=26.11" ]
+test  = [ "molecule~=26.11", "pytest>=9.2" ]
 
 [tool.pytest.ini_options]
 addopts      = [ "--strict-config", "--strict-markers", "-ra" ]
