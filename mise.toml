@@ -1,4 +1,4 @@
-min_version = "2026.11.11"
+min_version = "2026.12.0"
 
 [settings]
 # Keep doctor and other task dispatch read-only with respect to tool installation.
@@ -12,14 +12,14 @@ ryl   = "aqua:owenlamont/ryl"
 shuck = "aqua:ewhauser/shuck"
 
 [tools]
-uv          = "0.13.14"
+uv          = "0.13.15"
 prek        = "0.6.1"
 node        = "26.15.0"
 ruff        = "0.17.7"
 jactionlint = "2.7.1"
 tombi       = "1.12.0"
 typos       = "1.53.0"
-rumdl       = "0.4.1"
+rumdl       = "0.4.2"
 ryl         = { version = "0.30.0", os = [ "linux", "macos/arm64" ] }
 shuck       = { version = "0.2.12", os = [ "linux", "macos/arm64" ] }
 zizmor      = "1.33.1"
