@@ -267,16 +267,38 @@ Run checks that do not require a built image or a running guest:
 mise run check
 ```
 
-`check` aggregates the existing Python, Node artifact and workflow suites without running hooks;
-install pinned tools with `mise install` first.
+Use `mise run check:fast` for routine feedback: run `check:python:fast`, `check:artifacts`,
+then `check:workflows` sequentially, stopping on failure.
+Use `check` for comprehensive acceptance: run `check:fast`, then `check:ansible`, sequentially and stop on failure.
+Neither aggregate runs hooks; install pinned tools with `mise install` first.
+Treat completion of the fast path in under 60 seconds as a target until measured, not a guarantee.
+Keep comprehensive CI on `check`; do not promise a reduction in total CI time.
 For contributor onboarding, follow it with `mise run setup:dev` to sync test dependencies and install Git hooks.
 The Python check tasks also sync their locked test dependencies automatically.
-Use `mise run check:python` for Python-only regressions with the required Molecule test dependencies,
-even for no-VM schema checks.
+Retain `mise run check:python` for the complete Python-only `tests/` suite, including fast and integration cases,
+with the required Molecule test dependencies even for no-VM schema checks.
+Keep `check:artifacts` on the unchanged native Node runner and `check:workflows` separate in `.github/workflows`.
+Register the `ansible` pytest marker in `pyproject.toml` and mark actual local Ansible integration functions explicitly.
+Keep static/schema assertions and mocked runners fast; do not mark an entire mixed module.
+Keep file locations, dependencies, external-plugin usage and skip behavior unchanged.
 See the [Development Guide](development.md) for aggregate checks and hooks.
-For direct execution, run `uv run --group test --frozen python -m pytest tests`.
-Run workflow helpers separately with `uv run --group test --frozen python -m pytest .github/workflows`.
-Select named cases with a node ID or `-k`; add `--durations=20` to report the slowest tests.
+Run the partitions directly, or omit `-m` for the complete `tests/` Python suite:
+
+```bash
+uv run --group test --frozen python -m pytest tests -m 'not ansible'
+uv run --group test --frozen python -m pytest tests -m ansible
+uv run --group test --frozen python -m pytest tests
+uv run --group test --frozen python -m pytest .github/workflows
+```
+
+Select paths, node IDs or `-k` cases within a partition; for example,
+run `uv run --group test --frozen python -m pytest tests/test_vm_test.py -m 'not ansible'`.
+Add `--durations=20` to either partition to report the slowest tests.
+Add `--collect-only -q` to each partition and the complete `tests/` command;
+compare node IDs to confirm disjoint partitions whose union matches the complete suite.
+Collect workflow helpers separately; distinguish marker deselection from skips.
+Measure aggregate wall time separately from individual test durations;
+see the [Development Guide](development.md#local-validation-commands) for commands.
 Keep independent scenarios parametrized, but retain bounded Ansible batches and per-case outcome checks.
 Report pytest skips with their reasons; do not substitute helper results for unavailable native-tool evidence.
 CI runs these helper regressions on native Linux and macOS hosts; those jobs do not build or boot images.

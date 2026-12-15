@@ -34,14 +34,23 @@ Share tool pins from `mise.toml` and `mise.lock` between local checks and CI thr
 Run the manual Ansible lint hook through `mise run lint:ansible` using the frozen uv lint dependency group.
 Run the KIWI hook through `mise run check:kiwi` using the frozen uv build dependency group.
 See [Development](development.md#local-validation-commands) for manual-stage checks and hook side effects.
-Run lightweight helper regressions with:
+Run comprehensive helper acceptance, matching the existing CI invocation, with:
 
 ```bash
 mise run check
 ```
 
-Use `mise run check` for Python, Node artifact and workflow regressions without hooks; `mise install` supplies Node.js.
-Use `mise run check:python` for the Python-only suite; it installs the test dependency group with the frozen lockfile.
+Keep the production workflow unchanged: CI continues to invoke `mise run check`.
+Run `check:fast`, then `check:ansible` sequentially and stop on failure through that aggregate.
+Run `mise run check:fast` locally for routine feedback; it runs `check:python:fast`, `check:artifacts`,
+then `check:workflows` sequentially, stopping on failure, without hooks; `mise install` supplies Node.js.
+Keep `check:artifacts` on the unchanged native Node runner and workflow helpers in their separate Python suite.
+Select `tests/` with `-m 'not ansible'` for `check:python:fast` and `-m ansible` for `check:ansible`.
+Use the registered `ansible` marker only on actual local Ansible integration functions;
+keep static/schema checks and mocks fast without changing files, dependencies, plugins or skips.
+Retain `mise run check:python` for the complete `tests/` Python-only suite, including both partitions;
+it installs the test dependency group with the frozen lockfile.
+Treat under 60 seconds for local `check:fast` as a target until measured, not a guarantee or a total CI speedup claim.
 
 For direct execution, run `uv run --group test --frozen python -m pytest tests`.
 Run archive helpers with `uv run --group test --frozen python -m pytest .github/workflows`.

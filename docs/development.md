@@ -39,7 +39,8 @@ Full hook runs include KIWI description validation, which requires Java/Jing; CI
 
 1. Create a branch.
 2. Make focused changes and add helper regressions for error paths before using privileged builds or guests.
-3. Run `mise run check`, then run hooks and review formatting changes.
+3. Run `mise run check:fast` for routine feedback; run `mise run check` for comprehensive acceptance,
+   then run hooks and review formatting changes.
 4. Build and boot an image when changing image contents, assembly or guest runtime behavior.
 5. Report helper tests, builds and guest boots separately in the pull request;
    VM tests do not validate physical hardware.
@@ -51,7 +52,12 @@ mise run check
 mise run lint
 ```
 
-Run `check` to execute Python, Node artifact and workflow suites in sequence, stopping on a failure.
+Run `mise run check:fast` during routine development.
+It runs `check:python:fast`, `check:artifacts`, then `check:workflows` sequentially, stopping on a failure.
+Run `check` for comprehensive acceptance: it runs `check:fast`, then `check:ansible`, sequentially and stops on failure.
+Keep comprehensive CI on `mise run check`; the fast path does not replace integration coverage.
+Treat a fast-path duration under 60 seconds as a target, not a guarantee until measured on the host.
+Do not infer a total CI speedup from the split; comprehensive CI still runs both partitions.
 Keep `check:kiwi` separate: it requires build dependencies and Java/Jing.
 Run `mise run lint` for `prek run --all-files`, using `.pre-commit-config.yaml`.
 Keep hooks separate from helper regressions: they may initialize isolated environments,
@@ -118,16 +124,33 @@ Shuck replaces ShellCheck for standalone and workflow shell; jactionlint uses Ru
 Use `.github/jactionlint.yaml` to keep its correctness profile aligned with the previous actionlint gate.
 Use these tasks for narrower feedback:
 
-| Task                       | Scope                                                    |
-| -------------------------- | -------------------------------------------------------- |
-| `mise run check:python`    | Python helper regressions in `tests/`                    |
-| `mise run check:artifacts` | Node artifact-cleanup and artifact-selection regressions |
-| `mise run check:workflows` | Python workflow helper regressions                       |
-| `mise run check:kiwi`      | KIWI descriptions for both architecture profiles         |
-| `mise run lint:ansible`    | Repository-wide Ansible lint without fixes               |
+| Task                         | Scope                                                    |
+| ---------------------------- | -------------------------------------------------------- |
+| `mise run check:fast`        | Fast Python, Node artifact and separate workflow suites  |
+| `mise run check:python:fast` | Python regressions in `tests/` excluding `ansible`       |
+| `mise run check:ansible`     | Actual local Ansible integration functions in `tests/`   |
+| `mise run check:python`      | Complete `tests/` Python suite: fast and integration     |
+| `mise run check:artifacts`   | Node artifact-cleanup and artifact-selection regressions |
+| `mise run check:workflows`   | Python workflow helper regressions                       |
+| `mise run check:kiwi`        | KIWI descriptions for both architecture profiles         |
+| `mise run lint:ansible`      | Repository-wide Ansible lint without fixes               |
 
-For direct Python execution, run `uv run --group test --frozen python -m pytest tests`.
-Run workflow helpers separately with `uv run --group test --frozen python -m pytest .github/workflows`.
+Retain `check:python` as the complete Python-only `tests/` entry point for compatibility;
+it excludes Node and the separate `.github/workflows` suite.
+For direct execution, select the same partitions explicitly:
+
+```bash
+uv run --group test --frozen python -m pytest tests -m 'not ansible'
+uv run --group test --frozen python -m pytest tests -m ansible
+uv run --group test --frozen python -m pytest tests
+uv run --group test --frozen python -m pytest .github/workflows
+```
+
+Keep `check:artifacts` on its unchanged native Node runner and `check:workflows` on its separate Python location.
+Register `ansible` in `pyproject.toml` and apply `@pytest.mark.ansible` explicitly to actual integration functions
+that execute local Ansible, not entire mixed modules.
+Keep static assertions, schema checks and mocked-runner tests in the fast partition.
+Do not move files, add external pytest plugins or dependencies, or change skip behavior for this split.
 Use pytest functions, plain assertions, narrow fixtures and named parameters for independent cases.
 Keep batched Ansible inputs together rather than launching a play for every parameter.
 Import shared helpers directly from `tests/`; pytest configures this import path for both test locations.
@@ -137,11 +160,19 @@ Schema checks still require Molecule from the test group even without a VM.
 Select cases and report slow tests with:
 
 ```bash
-uv run --group test --frozen python -m pytest tests/test_vm_test.py -k uncertain_customization
-uv run --group test --frozen python -m pytest tests --durations=20
-uv run --group test --frozen python -m pytest --collect-only -q tests .github/workflows
+uv run --group test --frozen python -m pytest tests/test_vm_test.py -m 'not ansible' -k uncertain_customization
+uv run --group test --frozen python -m pytest tests -m 'not ansible' --durations=20
+uv run --group test --frozen python -m pytest tests -m ansible --durations=20
+uv run --group test --frozen python -m pytest tests --collect-only -q
+uv run --group test --frozen python -m pytest tests -m 'not ansible' --collect-only -q
+uv run --group test --frozen python -m pytest tests -m ansible --collect-only -q
+uv run --group test --frozen python -m pytest .github/workflows --collect-only -q
 ```
 
+Compare collected node IDs: the two `tests/` partitions must be disjoint and their union must match the complete suite.
+Collect `.github/workflows` separately; marker deselection is not a skip.
+Measure end-to-end `check:fast` wall time as well as pytest durations before reporting the under-60-second target
+as met.
 Reconcile named scenarios rather than comparing pre-migration method totals with parametrized case counts.
 Report skips with their reasons; duration measurements alone do not establish a framework speedup.
 These helper checks do not build or boot an image.

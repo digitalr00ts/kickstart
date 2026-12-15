@@ -61,7 +61,21 @@ Use `mise run lint` for `prek run --all-files`.
 Share mise tool pins through system hooks using `mise exec`.
 Run the manual Ansible lint hook through `mise run lint:ansible` using the frozen uv lint dependency group.
 Run KIWI validation through `mise run check:kiwi` using the frozen uv build dependency group.
-Use `check` for Python, Node artifact and workflow tests without hooks; use `check:python` for Python-only tests.
+Use `check:fast` for routine feedback: run `check:python:fast`, `check:artifacts`, then `check:workflows` sequentially,
+stopping on failure.
+Use `check` for comprehensive acceptance: run `check:fast`, then `check:ansible` sequentially, stopping on failure.
+Keep production CI invoking `check`; do not change workflows for this split.
+Run `check:python:fast` as `uv run --group test --frozen python -m pytest tests -m 'not ansible'`.
+Run `check:ansible` as `uv run --group test --frozen python -m pytest tests -m ansible`.
+Retain `check:python` as the complete `tests/` Python-only suite, including fast and integration cases.
+Keep `check:artifacts` on its unchanged native Node runner and `check:workflows` separate in `.github/workflows`.
+Register the `ansible` pytest marker in `pyproject.toml`; mark actual local Ansible integration functions explicitly.
+Keep static/schema checks and mocked runners fast; do not mark entire mixed modules, move files, add external plugins
+or dependencies, or change skip behavior for the split.
+Compare `--collect-only -q` node IDs for both marker partitions against the complete `tests/` suite;
+require a disjoint union and collect workflow helpers separately.
+Use selected paths with `-m` and `--durations=20` for diagnosis; distinguish deselection from skips.
+Treat under 60 seconds for `check:fast` as a target until measured, not a guarantee or a total CI speedup claim.
 Follow `docs/development.md` for aggregate checks, setup, Java/Jing prerequisites, and hook side effects.
 Use `mise run doctor [--scope build|test|all]` (default `all`) for read-only host prerequisite diagnostics.
 Keep diagnostics separate from runtime proof; doctor does not install tools or launch/start guests.

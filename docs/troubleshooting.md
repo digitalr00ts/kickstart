@@ -173,10 +173,29 @@ Do not delete a live overlay or its backing image.
 
 ## Helper Checks Fail to Import Molecule
 
-Run `mise run check:python`, or explicitly use `uv run --group test --frozen python -m pytest tests`.
+Run `mise run check:python:fast` for fast Python feedback, or `mise run check:python` for the complete `tests/` suite.
+Use `mise run check:fast` for routine Python/Node/workflow feedback and `mise run check` for comprehensive acceptance;
+`check` runs `check:fast`, then `check:ansible` sequentially and stops on failure.
+Run the Python partitions directly with:
+
+```bash
+uv run --group test --frozen python -m pytest tests -m 'not ansible'
+uv run --group test --frozen python -m pytest tests -m ansible
+```
+
+Omit `-m` for the complete `tests/` Python suite.
 Use `uv run --group test --frozen python -m pytest .github/workflows` for archive helpers.
 The pytest runner needs the test dependency group for pytest and Molecule schema validation;
 plain `uv run python` can omit it in a fresh environment.
+Keep schema/static checks and mocked runners in the fast partition even when they import Molecule.
+If `ansible` is unknown under strict marker validation, check its registration in `pyproject.toml`;
+mark only actual integration functions rather than disabling strict validation or marking mixed modules.
+Add `--durations=20` to a selected path and marker command to locate slow cases.
+Add `--collect-only -q` to each partition and the complete `tests/` command; compare node IDs for a disjoint,
+complete partition and collect workflow helpers separately.
+Preserve existing skip reasons; marker deselection is not a skip.
+Treat under 60 seconds for `check:fast` as an unverified target until measured; comprehensive CI still runs `check`,
+so do not infer lower total CI time.
 
 ## CI Build Fails on Loop Devices or Mounts
 
