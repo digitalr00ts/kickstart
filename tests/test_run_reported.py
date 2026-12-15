@@ -159,6 +159,7 @@ def test_interrupt_forwarded_once_and_child_waited(checkout, monkeypatch, signum
         assert runner.results.command(["molecule", "test", "-s", "qemu"], checkout, {}, evidence) == 128 + signum
     finally:
         sys.settrace(previous_trace)
+    assert injected == (delivery == "after-spawn")
     child.send_signal.assert_called_once_with(signum)
     killpg.assert_not_called()
     child.wait.assert_called_once_with()

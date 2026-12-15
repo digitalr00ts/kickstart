@@ -163,7 +163,7 @@ def test_firmware_override_requires_both_files():
         vm.firmware("x86_64", "/bin/qemu")
 
 
-def test_firmware_override_requires_both_existing_files(runtime):
+def test_firmware_override_accepts_existing_pair(runtime):
     code, variables = runtime.home / "code.fd", runtime.home / "vars.fd"
     code.touch()
     variables.touch()
@@ -522,51 +522,55 @@ def test_supervisor_acknowledges_only_after_child_exit(runtime):
     server.accept.return_value = (connection, None)
     connection.__enter__.return_value = connection
     connection.recv.return_value = b"stop\n"
-    child.poll.side_effect = [None, 0]
-    child.wait.side_effect = [subprocess.TimeoutExpired("qemu", 10), 0]
-    events = MagicMock()
-    events.attach_mock(child, "child")
-    events.attach_mock(connection.sendall, "acknowledge")
+    stopped = []
+
+    def stop(owned):
+        assert owned is child
+        if not stopped:
+            connection.sendall.assert_not_called()
+        stopped.append(owned)
+
+    def acknowledge(_reply):
+        assert child in stopped
+
+    connection.sendall.side_effect = acknowledge
     with (
         patch.object(vm.signal, "signal"),
         patch.object(vm.socket, "socket") as sock,
         patch.object(vm.subprocess, "Popen", return_value=child) as popen,
+        patch.object(vm, "stop_child", side_effect=stop) as stop_child,
     ):
         sock.return_value.__enter__.return_value = server
         vm.supervise(runtime.state)
     assert popen.call_args.args[0] == ["qemu", "overlay-only"]
-    assert events.mock_calls == [
-        call.child.poll(),
-        call.child.terminate(),
-        call.child.wait(timeout=10),
-        call.child.kill(),
-        call.child.wait(timeout=10),
-        call.acknowledge(b'{"ok":true}\n'),
-        call.child.poll(),
-    ]
+    stop_child.assert_called_with(child)
+    connection.sendall.assert_called_once_with(b'{"ok":true}\n')
 
 
-def test_supervisor_does_not_acknowledge_when_final_reap_fails(runtime):
+def test_supervisor_does_not_acknowledge_when_stop_fails(runtime):
     (runtime.state / "command.json").write_text('["qemu", "overlay-only"]')
     server, connection, child = MagicMock(), MagicMock(), MagicMock()
     server.accept.return_value = (connection, None)
     connection.__enter__.return_value = connection
     connection.recv.return_value = b"stop\n"
-    child.poll.return_value = None
-    child.wait.side_effect = subprocess.TimeoutExpired("qemu", 10)
+    error = subprocess.TimeoutExpired("qemu", 10)
+
+    def fail_stop(owned):
+        assert owned is child
+        connection.sendall.assert_not_called()
+        raise error
+
     with (
         patch.object(vm.signal, "signal"),
         patch.object(vm.socket, "socket") as sock,
         patch.object(vm.subprocess, "Popen", return_value=child),
+        patch.object(vm, "stop_child", side_effect=fail_stop) as stop_child,
     ):
         sock.return_value.__enter__.return_value = server
         with pytest.raises(subprocess.TimeoutExpired):
             vm.supervise(runtime.state)
+    stop_child.assert_called_with(child)
     connection.sendall.assert_not_called()
-    assert (
-        child.mock_calls
-        == [call.poll(), call.terminate(), call.wait(timeout=10), call.kill(), call.wait(timeout=10)] * 2
-    )
 
 
 def test_ssh_retries_and_checks_admin_sudo(runtime):
