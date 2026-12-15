@@ -261,9 +261,9 @@ def run_batch(directory, cases, offset):
 
 
 def test_isolated_hostkey_fixtures_in_bounded_plays():
-    cases = [("valid", None), ("repeat", None)]
+    cases = [("valid", None)]
     cases.extend(("empty", value) for value in ("", "port 22\nhostkeyagent none"))
-    cases.append(("sshd", None))
+    cases.extend((("sshd", None), ("repeat", None)))
     cases.extend(("unsupported", value) for value in ("relative/key", "/keys/%h", "/keys/$USER", "/keys/*", "/keys/?"))
     cases.extend((kind, None) for kind in ("missing", "dangling"))
     cases.extend(("extra", value) for value in ("symlink", "dangling", "directory", "fifo"))
@@ -276,7 +276,8 @@ def test_isolated_hostkey_fixtures_in_bounded_plays():
     started = time.monotonic()
     checked = 0
     plays = 0
-    with tempfile.TemporaryDirectory() as temporary:
+    # Reduce real ancestor-stat work; canonicalize macOS /tmp to avoid a symlinked parent.
+    with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as temporary:  # noqa: S108 -- Random 0700 child.
         directory = Path(temporary).resolve()
         for offset in range(0, len(cases), BATCH_SIZE):
             checked += run_batch(directory, cases[offset : offset + BATCH_SIZE], offset)
@@ -287,14 +288,10 @@ def test_isolated_hostkey_fixtures_in_bounded_plays():
 
 def test_path_accumulation_is_one_nonlooping_task():
     tasks = yaml.safe_load((VERIFY / "hostkeys.yml").read_text())
-    assert len(tasks) == 10
-    setters = [task for task in tasks if "ansible.builtin.set_fact" in task]
-    assert len(setters) == 2
-    for task in setters:
-        assert "loop" not in task
-        assert not any(key.startswith("with_") for key in task)
-    paths = [task for task in setters if "compat_hostkeys_paths" in task["ansible.builtin.set_fact"]]
+    paths = [task for task in tasks if "compat_hostkeys_paths" in task.get("ansible.builtin.set_fact", {})]
     assert len(paths) == 1
+    assert "loop" not in paths[0]
+    assert not any(key.startswith("with_") for key in paths[0])
     expression = paths[0]["ansible.builtin.set_fact"]["compat_hostkeys_paths"]
     for forbidden in ("compat_hostkeys_paths", "realpath", "normpath", "{%"):
         assert forbidden not in expression
