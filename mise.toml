@@ -34,9 +34,17 @@ run         = [ "uv sync --group test --frozen", "prek install" ]
 description = "Build a native Fedora image (Lima on macOS, native on Linux)"
 run         = "bash scripts/build.sh"
 
+[tasks."build:named"]
+description = "Build into a unique output root with a persistent result and exact test handoff"
+run         = "uv run --no-project python scripts/build-named.py"
+
 [tasks.test]
 description = "Test a disposable image with native QEMU"
 run         = "uv run --group test --frozen molecule test -s qemu"
+
+[tasks."test:report"]
+description = "Test a disposable image with opt-in persistent results and log snapshots"
+run         = "uv run --group test --frozen python scripts/run-reported.py"
 
 [tasks."test:compat"]
 description = "Test pinned collection compatibility with explicit guest outbound access"
@@ -79,6 +87,14 @@ run         = [ { task = "check:python:fast" }, { task = "check:artifacts" }, { 
 description = "Run fast regressions then local Ansible integration, stopping on failure"
 run         = [ { task = "check:fast" }, { task = "check:ansible" } ]
 
+[tasks."check:benchmark"]
+description = "Measure sequential fast checks without clearing caches (pass --json to persist)"
+run         = "uv run --no-project python scripts/benchmark-checks.py"
+
+[tasks.validate]
+description = "Run comprehensive source checks, fixing hooks, Ansible lint and strict docs sequentially"
+run         = [ { task = "check" }, { task = "lint" }, { task = "lint:ansible" }, { task = "docs:build" } ]
+
 [tasks.lint]
 description = "Run active hooks on all tracked files"
 run         = "prek run --all-files"
@@ -100,8 +116,8 @@ description = "Check host prerequisites without project dependency sync or launc
 run         = "uv run --no-project python scripts/doctor.py"
 
 [tasks.clean]
-description = "Remove default build artifacts (destroy test guests first)"
-run         = "rm -rf output/ build/ .kiwi-* ./*.qcow2"
+description = "Preview explicit image selections; require --apply --confirm-unused to delete"
+run         = "uv run --no-project python scripts/clean.py"
 
 [tasks."lima:create"]
 description = "Create and start the Fedora builder (macOS only)"

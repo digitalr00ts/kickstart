@@ -28,12 +28,29 @@ Support Linux `x86_64`/`aarch64` and Apple Silicon macOS with prebuilt tool bina
 Intel macOS is outside the current support scope; no Rust toolchain or Cargo fallback is required.
 
 Complete and check tool locking with `mise lock` and `mise lock --check` after changing pins.
-The initial lockfile lacks Node download metadata because the local corporate proxy blocks `nodejs.org`;
-complete that entry on an approved network before requiring `mise install --locked`.
+The lockfile includes Node download URLs and checksums through a corporate mirror.
+Check mirror accessibility on the intended host before enforcing `mise install --locked`;
+metadata completeness does not establish network access or portable installation.
 
 No built image, QEMU or Lima guest is needed for helper regressions.
 Install the [host build/test dependencies](building.md#prerequisites) only when running image workflows.
 Full hook runs include KIWI description validation, which requires Java/Jing; CI installs `jing`.
+
+## Choose Validation by Change
+
+| Change or goal                       | Run                                                           | Limits and side effects                                                    |
+| ------------------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Routine helper development           | `mise run check:fast`                                         | No images or VMs; excludes local Ansible integration                       |
+| Comprehensive helper acceptance      | `mise run check`                                              | Includes local Ansible integration; excludes hooks and docs                |
+| Formatting and active hooks          | `mise run lint`                                               | Can rewrite files; KIWI validation requires Java/Jing                      |
+| Ansible playbooks                    | `mise run check` and `mise run lint:ansible`                  | Ansible lint is not part of normal `lint`                                  |
+| Documentation                        | `mise run docs:build` and `mise run lint`                     | Strict site build plus formatting; review edits                            |
+| Image descriptions or package policy | `mise run check:kiwi`, then build and test                    | Validate both releases/profiles; build and boot natively                   |
+| Build/export or guest lifecycle      | Helper regressions, then `mise run build` and `mise run test` | Report build and guest evidence separately                                 |
+| Complete source acceptance           | `mise run validate`                                           | Sequential `check`, `lint`, `lint:ansible`, `docs:build`; stops on failure |
+
+Use `validate` explicitly; it does not replace `check` in CI and does not build images or boot guests.
+Expect its hook phase to modify files and fail when fixes need review; inspect the diff before rerunning.
 
 ## Daily Workflow
 
@@ -178,6 +195,24 @@ Report skips with their reasons; duration measurements alone do not establish a 
 These helper checks do not build or boot an image.
 Compatibility runner mocks and Molecule schema checks likewise do not prove real role convergence.
 
+## Measure Fast Feedback
+
+Run the timing wrapper without changing the sequential fast-check contract:
+
+```bash
+mise run check:benchmark --label first --json
+mise run check:benchmark --label warm --json
+```
+
+Read each suite's streamed failures and skip reasons, per-task time and end-to-end total.
+Find timestamped JSON under `output/benchmarks/`, or pass `--json PATH` to select a destination.
+Without `--json`, the wrapper only prints results.
+Use labels as operator observations: `first` is not a verified cold-cache run, and `warm` is only a repeat run.
+Do not clear shared caches to manufacture a cold baseline; record installation/cache conditions with measurements.
+The wrapper runs the existing Python, Node and workflow tasks sequentially and stops on failure.
+Use the existing `--durations=20` commands to diagnose slow pytest cases.
+Do not infer comprehensive CI speed or VM performance from these measurements.
+
 ## Documentation Site
 
 Use [Zensical](https://zensical.org/) to render the existing `docs/` Markdown without maintaining separate site content.
@@ -207,7 +242,15 @@ Run the read-only doctor before image work:
 mise run doctor
 mise run doctor --scope build
 mise run doctor --scope test
+mise run doctor --scope dev
 ```
+
+Use `--scope dev` after contributor setup to check tool availability, Python pin compatibility,
+executable Git-hook installation (including worktrees and `core.hooksPath`), Java/Jing, and lock download metadata.
+Install missing pinned tools with `mise install`, install contributor dependencies/hooks with `mise run setup:dev`,
+and install Java/Jing through the host package manager for full KIWI hooks.
+The contributor scope does not import guest helpers, synchronize dependencies or verify every installed tool version.
+Treat unavailable metadata or unsupported Python constraints as diagnostic failures, not permission to repair files.
 
 Use the default `all` scope to check both build and test prerequisites.
 Fix reported failures, then rerun the doctor.

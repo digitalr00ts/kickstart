@@ -169,7 +169,9 @@ mise run test
 
 If destruction cannot confirm shutdown, preserve the retained state and investigate the supervisor.
 Do not delete a live overlay or its backing image.
-`mise run clean` removes default build outputs and is not VM cleanup.
+`mise run clean` previews explicitly selected published images and is not VM cleanup.
+Add `--image PATH` to select an image; deletion also requires `--apply --confirm-unused`.
+Inspect any refusal instead of deleting retained state to bypass safety checks.
 
 ## Helper Checks Fail to Import Molecule
 
@@ -240,8 +242,14 @@ Both native Linux and macOS require `output/<arch>/`
 Only the finished QCOW2 and optional package manifests are exported from private root staging;
 failed source staging remains available at the reported path.
 A cleanup failure can occur after publication: inspect both the final output and retained source before retrying.
-Destroy test guests and recover retained compatibility state before using `mise run clean`; it deletes default output,
-not live mounts, retained root stages, builder-local package caches or Lima disks.
+Destroy test guests and recover retained compatibility state before using `mise run clean --image PATH`.
+Preview first; add `--apply --confirm-unused` only after verifying all local/remote consumers are stopped.
+Cleanup preserves reports, manifests, logs, retained root stages, builder-local package caches and Lima disks.
+
+Use `mise run build:named` to avoid moving existing artifacts before a repeated build.
+Read its per-run `result.json`, or use `mise run test:report` for a base-test result and existing log snapshots.
+Treat the reported phase as command-level evidence and `cleanup: unknown` as requiring independent verification.
+Preserve printed builder-stage paths from command output; reports do not parse those paths from build logs.
 
 Keep runtime evidence scoped: the earlier Fedora 45 `aarch64` macOS Lima build completed QCOW2 export.
 Its Molecule test booted and reached SSH and sudo readiness,

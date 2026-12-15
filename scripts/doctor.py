@@ -2,16 +2,19 @@
 
 import argparse
 import importlib.util
+import operator
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +34,154 @@ def load_helpers() -> ModuleType:
         sys.dont_write_bytecode = previous
 
 
+def read_toml(name: str) -> dict:
+    """Read repository configuration without invoking dependency managers."""
+    with (ROOT / name).open("rb") as stream:
+        return tomllib.load(stream)
+
+
+def python_compatible(pin: str, requirement: str) -> bool:
+    """Compare numeric Python pins against explicit ordered version constraints.
+
+    Reject unsupported specifiers rather than incorrectly claiming compatibility.
+    """
+    if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", pin):
+        return False
+    version = tuple(map(int, pin.split(".")))
+    version += (0,) * (3 - len(version))
+    comparisons = {">=": operator.ge, "<=": operator.le, ">": operator.gt, "<": operator.lt, "==": operator.eq}
+    for clause in requirement.split(","):
+        match = re.fullmatch(r"\s*(>=|<=|==|>|<)\s*(\d+(?:\.\d+){0,2})\s*", clause)
+        if not match:
+            return False
+        target = tuple(map(int, match[2].split(".")))
+        target += (0,) * (3 - len(target))
+        if not comparisons[match[1]](version, target):
+            return False
+    return True
+
+
+def probe(binary: str, *args: str) -> subprocess.CompletedProcess:
+    """Run a fixed read-only diagnostic with bounded runtime and no input."""
+    return subprocess.run(  # noqa: S603 - PATH-resolved executable and fixed diagnostic arguments.
+        [binary, *args],
+        cwd=ROOT,
+        timeout=5,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def check_hooks(git: str, check: Callable[[bool, str], None]) -> None:
+    """Resolve Git's effective hook location, including worktrees and core.hooksPath."""
+    try:
+        result = probe(
+            git,
+            "--no-pager",
+            "--no-optional-locks",
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "hooks/pre-commit",
+        )
+        if result.returncode or not result.stdout.strip():
+            check(False, "Cannot resolve pre-commit hook; run from a Git checkout/worktree")
+            return
+        hook = Path(result.stdout.strip())
+        if not hook.is_absolute():
+            hook = ROOT / hook
+        installed = hook.is_file() and os.access(hook, os.X_OK)
+        if installed:
+            with hook.open() as stream:
+                content = stream.read(65536)
+            installed = any(marker in content for marker in ("prek", "pre_commit"))
+        check(
+            installed,
+            f"Contributor pre-commit hook: {hook}; "
+            "require an executable prek/pre-commit hook; use setup:dev to install",
+        )
+    except (OSError, UnicodeError, subprocess.SubprocessError) as exc:
+        check(False, f"Cannot inspect Git hooks: {exc}")
+
+
+def check_lock_metadata(config: dict, lock: dict, check: Callable[[bool, str], None]) -> None:
+    """Check configured platform download metadata without contacting download URLs."""
+    platforms = config["settings"]["lockfile_platforms"]
+    for tool, declaration in config["tools"].items():
+        version = declaration if isinstance(declaration, str) else declaration["version"]
+        entries = [entry for entry in lock.get("tools", {}).get(tool, []) if entry.get("version") == version]
+        allowed = declaration.get("os", []) if isinstance(declaration, dict) else []
+        for target in platforms:
+            os_name, arch = target.split("-", 1)
+            if allowed and os_name not in allowed and f"{os_name}/{arch}" not in allowed:
+                continue
+            metadata = entries[0].get(f"platforms.{target}", {}) if entries else {}
+            check(
+                bool(metadata.get("url") and metadata.get("checksum")),
+                f"Lock metadata {tool} {version} {target}: require URL and checksum (mirrors accepted)",
+            )
+
+
+def check_dev() -> int:
+    """Report contributor prerequisites without importing VM helpers or changing state."""
+    results = []
+
+    def check(ok: bool, message: str) -> None:
+        results.append(ok)
+        print(f"{'PASS' if ok else 'FAIL'}: {message}")
+
+    tools = (
+        "mise",
+        "git",
+        "uv",
+        "prek",
+        "node",
+        "ruff",
+        "jactionlint",
+        "tombi",
+        "typos",
+        "rumdl",
+        "ryl",
+        "shuck",
+        "zizmor",
+        "java",
+        "jing",
+    )
+    binaries = {tool: shutil.which(tool) for tool in tools}
+    for tool, binary in binaries.items():
+        check(bool(binary), f"{tool}: {binary or 'Missing; configure contributor tools (Java/Jing for KIWI hooks)'}")
+    try:
+        pin = (ROOT / ".python-version").read_text().strip()
+        requirement = read_toml("pyproject.toml")["project"]["requires-python"]
+        compatible = python_compatible(pin, requirement)
+        check(compatible, f"Python pin {pin} vs requires-python {requirement}; unsupported constraints fail closed")
+        running = f"{sys.version_info.major}.{sys.version_info.minor}"
+        check(running == ".".join(pin.split(".")[:2]), f"Running Python {running} vs pin {pin} (major/minor)")
+    except (OSError, ValueError, KeyError) as exc:
+        check(False, f"Cannot inspect Python configuration: {exc}")
+    if binaries["git"]:
+        check_hooks(binaries["git"], check)
+    if binaries["java"]:
+        try:
+            result = probe(binaries["java"], "-version")
+            check(result.returncode == 0, "Java runtime: java -version (PATH entries can be nonfunctional stubs)")
+        except (OSError, subprocess.SubprocessError) as exc:
+            check(False, f"Cannot query Java runtime: {exc}")
+    try:
+        check_lock_metadata(read_toml("mise.toml"), read_toml("mise.lock"), check)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        check(False, f"Cannot inspect lock metadata: {exc}")
+    failures = results.count(False)
+    print(f"Summary: {len(results) - failures} passed, {failures} failed (dev)")
+    print(
+        "Limitations: availability/configuration only, not tool-version, dependency-environment, hook execution or "
+        "KIWI validation proof. URLs are not fetched; no installs, sync, guests or repairs are performed."
+    )
+    return int(bool(failures))
+
+
 def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 - Keep diagnostics in reporting order.
     """Report scoped prerequisites in sequence; return 1 if any check fails, otherwise 0.
 
@@ -38,8 +189,10 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 - 
         argv: CLI arguments, or None to parse the process arguments.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", choices=("build", "test", "all"), default="all")
+    parser.add_argument("--scope", choices=("build", "test", "all", "dev"), default="all")
     args = parser.parse_args(argv)
+    if args.scope == "dev":
+        return check_dev()
     results = []
 
     def check(ok: bool | str | None, message: str) -> None:

@@ -25,7 +25,8 @@ Treat deployment access provisioning, cloud-init and physical installation as un
 
 ## Change Map
 
-- Change image packages, Btrfs/EFI layout, and architecture profiles in `kiwi/fedora-44.kiwi` (YAML, despite the suffix).
+- Change image packages, Btrfs/EFI layout, and architecture profiles in `kiwi/fedora-44.kiwi` and
+  `kiwi/fedora-45.kiwi` (YAML, despite the suffix); Fedora 45 is the default.
 - Change in-image account, SSH, service, and cleanup policy in `kiwi/config.sh`.
 - Change native/Lima build dispatch in `scripts/build.sh`; keep exported deliverables in `scripts/export-image.sh`.
 - Change the macOS Fedora builder in `lima/kiwi-builder.yaml`; Lima supplies Linux, not the finished test guest.

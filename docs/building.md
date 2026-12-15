@@ -102,6 +102,26 @@ On macOS, wait for builder provisioning, image assembly and export to finish.
 On success, the wrapper prints `Artifacts:` followed by the host output directory.
 Find the resulting `.qcow2` there; the build does not boot a test guest.
 
+### Opt into a named build report
+
+Run the named-build task to reserve a unique output root without changing `mise run build`:
+
+```bash
+mise run build:named 45
+```
+
+Omit the release for Fedora 45; optionally append the native architecture after the release.
+Find `result.json` under `output/runs/fedora-<release>-<short-commit-or-unknown>-<random>/` and the image under
+that run's `<arch>/` directory.
+The wrapper overrides inherited `OUTPUT_DIR`.
+Run the printed shell-quoted `IMAGE_PATH=... mise run test` command only after a successful build;
+replace `test` with [`test:report`](testing.md#opt-in-base-test-reports) to collect a base test report.
+
+Retain an interactive terminal for the first `sudo` prompt.
+Reports describe the build command, not individual assembly/export/cleanup phases; cleanup remains `unknown`.
+Follow the shared [reporting-wrapper interruption rules](testing.md#reporting-wrapper-interruptions)
+and preserve retained stages for [recovery](troubleshooting.md).
+
 ### Override version or architecture
 
 Use the default command above unless you need explicit arguments.
@@ -184,18 +204,29 @@ then verify GNU tar sparse archives extract correctly with macOS tar before chan
 No existing QCOW2 was available during the export-safety review, so sparse export remains unvalidated and unchanged.
 
 Inspect the output directory directly.
-Remove default local build artifacts only after destroying test guests:
+Preview explicit image removal only after destroying test guests:
 
 ```bash
 uv run --group test --frozen molecule destroy -s qemu
-mise run clean
+mise run clean --image output/aarch64/base.qcow2
+# After independently confirming all local/remote consumers are stopped:
+mise run clean --image output/aarch64/base.qcow2 --apply --confirm-unused
 ```
 
-`clean` deletes default `output/`, `build/`, `.kiwi-*` and top-level QCOW2 files;
-it does not clean a custom output root.
-Preserve needed images, manifests, logs,
-recovery state and compatibility reports under `output/compatibility/` before running it.
-`clean` does not recover retained root staging, detach mounts or delete builder-local package caches or Lima disks.
+Replace the example with the exact published image path and architecture.
+Run `mise run clean` without selections to make no changes; repeat `--image PATH` to select multiple images.
+Select only QCOW2 files directly under `output/<arch>/` or a named run's `<arch>/` directory.
+The task preserves manifests, reports, logs, containing directories, build stages and caches;
+it no longer recursively removes `output/`, `build/` or `.kiwi-*`.
+Custom output roots and top-level images require separate manual handling.
+
+Expect refusal for retained VM/customization/compatibility state, nonempty Molecule caches,
+visible potential image consumers, unavailable process/mount evidence, or unsafe file paths.
+Empty Molecule caches are allowed, but stale nonempty state requires inspection, not automatic deletion.
+Checks are conservative snapshots, not locks or proof about external/remote consumers.
+Prevent concurrent builds/tests and explicitly confirm unused images before `--apply`.
+The task never stops guests, deletes private state, detaches mounts or removes Lima disks.
+Multiple image deletions are not transactional; an earlier deletion remains if a later check fails.
 Recover any retained compatibility work using the [separate recovery procedure](testing.md#results-and-recovery)
 before deleting backing images; destroying `qemu` does not destroy `compat`.
 

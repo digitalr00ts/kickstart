@@ -89,6 +89,10 @@ mise run check
 ```
 
 `setup:dev` installs contributor test dependencies and Git hooks; run it after installing the toolchain.
+Run `mise run doctor --scope dev` to diagnose contributor setup without repairs.
+Use `mise run check:fast` for routine feedback, or `mise run validate` for comprehensive source acceptance
+(including fixing hooks, separate Ansible lint and strict docs; no image builds or VM boots).
+Choose checks with the [validation table](docs/development.md#choose-validation-by-change).
 `check` aggregates the existing Python, Node artifact and workflow test suites; it does not run hooks.
 See the [Development Guide](docs/development.md#local-validation-commands) for individual checks and hooks,
 and [setup](docs/development.md#setup) for toolchain and Java/Jing prerequisites.
@@ -103,6 +107,10 @@ and [setup](docs/development.md#setup) for toolchain and Java/Jing prerequisites
 | Applications, machine roles and site-specific configuration                  | [`drts.casc`](https://github.com/drts01/ansible-collection) |
 | Deployment identity and access provisioning                                  | Operator-owned prerequisite; not implemented here           |
 | Collection compatibility validation                                          | Separate opt-in `mise run test:compat` task                 |
+
+Use `mise run build:named` for repeated builds into unique output roots and an exact printed test command.
+Use `mise run test:report` explicitly for persistent base-test results and diagnostic log snapshots;
+keep ordinary `build` and `test` commands unchanged.
 
 ## Outputs and limitations
 

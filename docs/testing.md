@@ -56,6 +56,45 @@ The source image remains unchanged; test credentials are never exported into it.
 SSH host-key checking is disabled only for the disposable loopback guest with its private transient identity.
 Do not reuse that SSH configuration for deployments.
 
+## Opt-in Base Test Reports
+
+Run the reporting task explicitly when persistent command results and log snapshots are needed:
+
+```bash
+mise run test:report
+# For a named build or another non-default source image:
+IMAGE_PATH=/absolute/path/image.qcow2 mise run test:report
+```
+
+Keep using `mise run test` for the unchanged base command and its existing `VM_LOG_DIR` behavior.
+The opt-in task accepts no arguments and invokes `molecule test -s qemu` without adding another destroy.
+Find `result.json` in a unique `output/reports/qemu-<random>/` directory.
+Only this reporting wrapper overrides inherited `VM_LOG_DIR` with `<report>/logs/`;
+it does not also copy snapshots to the original log destination.
+Record only existing regular, non-symlink `console.log` and `supervisor.log` snapshots there;
+logs may be absent if the runtime never reached log archival.
+Review these unredacted logs before sharing.
+Never upload private runtime directories, transient keys or overlays.
+
+Read the JSON as command-level evidence, not proof of individual Molecule phases or guest shutdown.
+Cleanup remains `unknown`, even when the command succeeds.
+Retained-state discovery inspects only an explicit `MOLECULE_EPHEMERAL_DIRECTORY/vm-state` pointer;
+an empty pointer list does not prove that no workers or private state remain.
+Expect unknown release/image fields to remain unset.
+Use `mise run clean --image PATH` to preview image removal while preserving reports and logs;
+follow the [cleanup safeguards](building.md#build-outputs) before deletion.
+
+### Reporting-wrapper interruptions
+
+Keep an interactive terminal when using `build:named` or `test:report`; both inherit the terminal, session,
+process group and standard streams so `sudo` can prompt.
+The wrappers forward the first SIGINT/SIGTERM only to the direct child PID, never the shared process group,
+then wait without timeout, forced kill, extra destroy or state deletion.
+Terminal signals may also reach children directly; command exit does not prove descendant or local/Lima worker shutdown.
+Preserve retained state and follow the [recovery guide](troubleshooting.md) when shutdown is unconfirmed.
+Ordinary command exits are preserved; signal exits use `128 + signal`.
+Report-write failures preserve an existing command failure, but unavailable storage prevents report persistence.
+
 ## Host Runtime and Overrides
 
 On Linux, install pinned QEMU with `mise install`, run `virt-customize` on the host and use QEMU KVM by default.
