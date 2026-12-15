@@ -107,26 +107,34 @@ def test_git_resolved_hook_location_is_used(dev, location):
     ]
 
 
-@pytest.mark.parametrize("failure", ["timeout", "oserror", "git-error", "java-stub"])
-def test_probe_errors_are_reported_and_summarized(dev, failure):
+@pytest.mark.parametrize("tool", ["git", "java"])
+@pytest.mark.parametrize("failure", ["timeout", "oserror", "nonzero"])
+def test_probe_errors_are_reported_independently(dev, tool, failure):
     runner = dev[2]
     original = runner.side_effect
 
     def run(command, **kwargs):
+        if command[0] != f"/bin/{tool}":
+            return original(command, **kwargs)
         if failure == "timeout":
             raise subprocess.TimeoutExpired(command, 5)
         if failure == "oserror":
             message = "cannot execute"
             raise OSError(message)
-        if failure == "git-error" or command[0] == "/bin/java":
-            return subprocess.CompletedProcess(command, 1, "", "failed")
-        return original(command, **kwargs)
+        return subprocess.CompletedProcess(command, 1, "", "failed")
 
     runner.side_effect = run
     status, output = invoke("--scope", "dev")
     assert status == 1
     assert "Summary:" in output
-    assert "FAIL:" in output
+    if tool == "git":
+        diagnostic = "Cannot resolve pre-commit hook" if failure == "nonzero" else "Cannot inspect Git hooks"
+        assert f"FAIL: {diagnostic}" in output
+        assert "PASS: Java runtime:" in output
+    else:
+        diagnostic = "Java runtime:" if failure == "nonzero" else "Cannot query Java runtime"
+        assert f"FAIL: {diagnostic}" in output
+        assert "PASS: Contributor pre-commit hook:" in output
 
 
 @pytest.mark.parametrize("filename", ["mise.lock", "mise.toml", "pyproject.toml", ".python-version"])
