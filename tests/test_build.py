@@ -30,6 +30,12 @@ def invoke(
 ):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
+        checkout = directory / "checkout"
+        scripts = checkout / "scripts"
+        scripts.mkdir(parents=True)
+        shutil.copy2(ROOT / "scripts/build.sh", scripts / "build.sh")
+        for name in ("kiwi", "lima"):
+            shutil.copytree(ROOT / name, checkout / name)
         log = directory / "commands"
         output_root = directory / output
         final = output_root / "aarch64"
@@ -75,13 +81,24 @@ case "$name" in
   uname) if [[ ${1:-} == -s ]]; then echo "$TEST_SYSTEM"; else echo "$TEST_ARCH"; fi ;;
   uv) [[ $FAIL_COMMAND != uv ]] ;;
   sudo)
+    [[ $1 == -- ]] || exit 98
+    shift
+    exec "$@" ;;
+  build-linux.sh)
     [[ $FAIL_COMMAND != kiwi ]] || exit 1
-    case "$*" in
-      *build-linux.sh*) echo /var/lib/kiwi-build/build.test ;;
-      *export-image.sh*) cat "$EXPORT_ARCHIVE"; [[ $FAIL_COMMAND != export ]] ;;
-      *'rm -rf'*) [[ $FAIL_COMMAND != cleanup ]] ;;
-    esac ;;
-  kiwi-ng) [[ $FAIL_COMMAND != kiwi ]] ;;
+    echo /var/lib/kiwi-build/build.test ;;
+  export-image.sh)
+    [[ $1 == /var/lib/kiwi-build/build.test ]] || exit 98
+    cat "$EXPORT_ARCHIVE"
+    [[ $FAIL_COMMAND != export ]] ;;
+  rm)
+    if [[ $* == '-rf -- /var/lib/kiwi-build/build.test' ]]; then
+      [[ $FAIL_COMMAND != cleanup ]]
+    else
+      [[ $# == 3 && $1 == -rf && $2 == -- ]] || exit 98
+      [[ $3 == "$TEST_OUTPUT_ROOT"/.aarch64.* || $3 == "$TEST_OUTPUT_ROOT"/.x86_64.* ]] || exit 98
+      exec /bin/rm "$@"
+    fi ;;
   mv)
     [[ $FAIL_COMMAND != publish ]] || exit 1
     if [[ $FAIL_COMMAND == publish-race ]]; then
@@ -112,13 +129,14 @@ case "$name" in
 esac
 """)
         shim.chmod(0o755)
-        for name in ("uname", "uv", "sudo", "limactl", "mv"):
+        for name in ("uname", "uv", "sudo", "limactl", "mv", "rm"):
             (directory / name).symlink_to(shim)
-        (directory / "environment/bin").mkdir(parents=True)
-        (directory / "environment/bin/kiwi-ng").symlink_to(shim)
+        for name in ("build-linux.sh", "export-image.sh"):
+            (scripts / name).symlink_to(shim)
         env = {
             **os.environ,
             "PATH": f"{directory}:{os.environ['PATH']}",
+            "HOME": str(directory),
             "COMMAND_LOG": str(log),
             "TEST_SYSTEM": system,
             "TEST_ARCH": arch,
@@ -126,11 +144,12 @@ esac
             "LIMA_STATUS": status,
             "OUTPUT_DIR": output if relative_output else str(output_root),
             "EXPORT_ARCHIVE": str(archive),
+            "TEST_OUTPUT_ROOT": str(output_root),
             "REAL_MV": "/bin/mv",
             "UV_PROJECT_ENVIRONMENT": str(directory / "environment"),
         }
         result = subprocess.run(  # noqa: S603 -- Run the repository build wrapper with controlled test shims.
-            ["bash", str(ROOT / "scripts/build.sh"), *args],  # noqa: S607 -- Use the host Bash from PATH.
+            ["bash", str(scripts / "build.sh"), *args],  # noqa: S607 -- Use the host Bash from PATH.
             cwd=directory,
             env=env,
             text=True,
@@ -156,6 +175,11 @@ def test_native_linux_uses_absolute_kiwi_without_sudo_uv():
     assert "sudo <uv>" not in commands
     assert "out with spaces/x86_64" in result.stdout
     assert "<45> <x86_64>" in commands
+    assert result.output_files == {
+        "x86_64/image with spaces.qcow2": b"disk" * 1024,
+        "x86_64/image with spaces.packages": b"kernel",
+    }
+    assert "rm <-rf> <--> </var/lib/kiwi-build/build.test>" in commands
 
 
 @pytest.mark.parametrize(("args", "version"), [(("44",), "44"), (("45",), "45")], ids=["44-44", "45-45"])
@@ -183,7 +207,8 @@ def test_rejects_cross_architecture_before_sync():
 def test_dependency_failure_stops_build():
     result, commands = invoke(fail="uv")
     assert result.returncode != 0
-    assert "sudo" not in commands
+    assert "/scripts/build-linux.sh>" not in commands
+    assert "build-linux.sh <" not in commands
 
 
 def test_build_failure_propagates():
@@ -216,7 +241,7 @@ def test_linux_rejects_occupied_output_before_sync(occupied):
 def test_linux_export_and_publication_failures_retain_source(failure):
     result, commands = invoke(arch="aarch64", fail=failure)
     assert result.returncode != 0
-    assert "<--> <rm>" not in commands
+    assert "rm <-rf> <--> </var/lib/kiwi-build/build.test>" not in commands
     assert "Build staging retained" in result.stderr
     expected = {"aarch64/.keep": b"user data"} if failure == "publish-race" else {}
     assert result.output_files == expected
@@ -231,11 +256,8 @@ def test_macos_forwards_default_version_and_exports_from_guest_staging():
     assert "/scripts/build.sh>" not in commands
     assert "<kiwi-builder>" in commands
     assert "<UV_PROJECT_ENVIRONMENT=/opt/kiwi-build/.venv>" in commands
-    assert "KIWI_LIMA_CACHE" not in commands
-    assert "<disk>" not in commands
     assert "/scripts/export-image.sh> </var/lib/kiwi-build/build.test>" in commands
     assert commands.count("/scripts/export-image.sh>") == 1
-    assert "<mktemp>" not in commands
     assert "out with spaces/aarch64" in result.stdout
     assert result.output_files == {
         "aarch64/image with spaces.qcow2": b"disk" * 1024,

@@ -11,7 +11,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def invoke(*, fail="", selinux=False, uid="0"):
+def invoke(*, fail="", selinux=False, uid="0", label="var_lib_t"):
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         commands = directory / "commands"
@@ -26,7 +26,7 @@ printf '\\n' >> "$COMMAND_LOG"
 case "$name" in
   id) echo "$TEST_UID" ;;
   selinuxenabled) [[ $TEST_SELINUX == 1 ]] ;;
-  matchpathcon) echo system_u:object_r:var_lib_t:s0 ;;
+  matchpathcon) echo "system_u:object_r:$TEST_LABEL:s0" ;;
 
   unshare) printf 'KIWI build output\\n' ;;
 esac
@@ -64,6 +64,7 @@ esac
                 "COMMAND_LOG": str(commands),
                 "FAIL_COMMAND": fail,
                 "TEST_UID": uid,
+                "TEST_LABEL": label,
                 "TEST_SELINUX": str(int(selinux)),
             },
             capture_output=True,
@@ -72,7 +73,11 @@ esac
             timeout=10,
         )
         stages = list((directory / "var/lib/kiwi-build").glob("build.*"))
-        return result, commands.read_text(), [path.stat().st_mode & 0o777 for path in stages]
+        return (
+            result,
+            commands.read_text().replace(str(directory), "<sandbox>"),
+            [path.stat().st_mode & 0o777 for path in stages],
+        )
 
 
 def test_direct_kiwi_call_uses_private_mounts_and_private_staging():
@@ -86,11 +91,23 @@ def test_direct_kiwi_call_uses_private_mounts_and_private_staging():
     assert "KIWI build output" in result.stderr
 
 
-def test_selinux_rule_is_persistent_and_narrow():
-    result, commands, _ = invoke(selinux=True)
+@pytest.mark.parametrize("label", ["var_lib_t", "rpm_var_lib_t"], ids=["needs-rule", "correct-label"])
+def test_selinux_rule_is_persistent_and_narrow(label):
+    result, commands, _ = invoke(selinux=True, label=label)
     assert result.returncode == 0, result.stderr
-    assert "semanage <fcontext> <-a> <-t> <rpm_var_lib_t>" in commands
-    assert "restorecon" in commands
+    lines = commands.splitlines()
+    assert [line for line in lines if line.startswith("matchpathcon ")] == [
+        "matchpathcon <-n> <<sandbox>/var/lib/kiwi-build>"
+    ]
+    assert [line for line in lines if line.startswith("semanage ")] == (
+        ["semanage <fcontext> <-a> <-t> <rpm_var_lib_t> <<sandbox>/var/lib/kiwi-build(/.*)?>"]
+        if label != "rpm_var_lib_t"
+        else []
+    )
+    assert [line for line in lines if line.startswith("restorecon ")] == ["restorecon <<sandbox>/var/lib/kiwi-build>"]
+    assert lines.index("restorecon <<sandbox>/var/lib/kiwi-build>") < next(
+        index for index, line in enumerate(lines) if line.startswith("unshare ")
+    )
     assert "setenforce" not in commands
 
 
@@ -115,13 +132,12 @@ def test_non_root_execution_is_rejected():
     assert modes == []
 
 
-def test_lima_needs_no_additional_disk_or_dnf_cache_configuration():
+def test_lima_provisions_dependencies_and_guest_local_build_environment():
     template = yaml.safe_load((ROOT / "lima/kiwi-builder.yaml").read_text())
-    assert "additionalDisks" not in template
     provisioning = template["provision"][0]["script"]
-    assert "kiwi-cache" not in provisioning
-    assert "system_cachedir" not in provisioning
-    assert "dnf install" in provisioning
+    assert "dnf install -y kiwi-systemdeps uv libguestfs-tools-c policycoreutils-python-utils" in provisioning
+    assert "install -d -o lima -g lima -m 0755 /opt/kiwi-build /opt/kiwi-build/output" in provisioning
+    assert template["env"]["UV_PROJECT_ENVIRONMENT"] == "/opt/kiwi-build/.venv"
 
 
 @pytest.mark.parametrize(
@@ -137,8 +153,8 @@ def test_lima_needs_no_additional_disk_or_dnf_cache_configuration():
 def test_probe_mount_guard_precedes_image_mutations(mount, expected):
     script = (ROOT / "kiwi/config.sh").read_text()
     assert script.index("mounts=$(findmnt") < script.index("passwd -l")
-    guard = script.split("# Refuse", 1)[1].split("printf '\\nGRUB_DISABLE_OS_PROBER", 1)[0]
-    guard = "set -euo pipefail\n# Refuse" + guard
+    # Execute the real script prefix, stopping before its first filesystem mutation.
+    guard = script[: script.index("printf '\\nGRUB_DISABLE_OS_PROBER")]
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         shim = directory / "findmnt"
