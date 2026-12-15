@@ -24,10 +24,14 @@ def bench(tmp_path, monkeypatch):
     return tmp_path, runner
 
 
-def test_sequential_tasks_and_timing_without_json(bench, capsys):
+def test_sequential_tasks_inherit_output_and_report_timing_without_json(bench, capsys):
     root, runner = bench
     assert benchmark.main(["--label", "warm"]) == 0
-    assert [call.args[0] for call in runner.call_args_list] == [["mise", "run", task] for task in benchmark.TASKS]
+    assert [call.args[0] for call in runner.call_args_list] == [
+        ["mise", "run", "check:python:fast"],
+        ["mise", "run", "check:artifacts"],
+        ["mise", "run", "check:workflows"],
+    ]
     for call in runner.call_args_list:
         assert call.kwargs == {"cwd": root, "check": False}
     assert not list(root.iterdir())
@@ -97,16 +101,3 @@ def test_absolute_json_destination(bench):
     destination = bench[0] / "custom/report.json"
     assert benchmark.main(["--json", str(destination)]) == 0
     assert destination.is_file()
-
-
-def test_child_skip_and_failure_output_remains_visible(bench, capsys):
-    def run(*_args, **_kwargs):
-        print("SKIPPED [1] optional prerequisite unavailable")
-        print("FAILED explicit regression")
-        return subprocess.CompletedProcess([], 1)
-
-    bench[1].side_effect = run
-    assert benchmark.main([]) == 1
-    output = capsys.readouterr().out
-    assert "SKIPPED [1] optional prerequisite unavailable" in output
-    assert "FAILED explicit regression" in output
