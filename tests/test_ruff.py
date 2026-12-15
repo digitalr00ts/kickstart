@@ -68,7 +68,9 @@ def test_test_exemptions_and_unittest_rejections_apply_to_both_test_locations(fi
 def test_runtime_helpers_keep_annotations_docstrings_and_security_with_cli_message_exemptions(findings, filename):
     source = (
         'import subprocess\n\ncommand = ["example"]\n'
-        'subprocess.run(command, check=True)\nraise ValueError("Invalid input value")\n'
+        "subprocess.run(command, check=True)\n"
+        'if command:\n    raise ValueError("Invalid input value")\n'
+        'raise ValueError(f"Invalid command: {command}")\n'
         "\ndef example(value):\n    return value\n"
     )
     codes = findings(filename, source)
