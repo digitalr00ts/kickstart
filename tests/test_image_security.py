@@ -162,10 +162,25 @@ def test_hook_preserves_existing_config_and_overrides_previous_flag_on_repeated_
         config.parent.mkdir(parents=True)
         original = "GRUB_TIMEOUT=5\nGRUB_DISABLE_OS_PROBER=false"  # Deliberately omit the final newline.
         config.write_text(original)
-        for run in (1, 2):
+        for _ in range(2):
             result = run_hook(root)
             assert result.returncode == 0, result.stderr
-            assert config.read_text() == original + "\nGRUB_DISABLE_OS_PROBER=true\n" * run
+            effective = subprocess.run(  # noqa: S603 -- Source only the disposable GRUB fixture.
+                [
+                    shutil.which("bash"),
+                    "-c",
+                    'source "$1"; printf "%s\\n" "$GRUB_DISABLE_OS_PROBER" "$GRUB_TIMEOUT"',
+                    "grub-policy",
+                    str(config),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            assert effective.returncode == 0, effective.stderr
+            assert effective.stdout.splitlines() == ["true", "5"]
+            assert "GRUB_TIMEOUT=5\n" in config.read_text()
 
 
 def test_hook_propagates_directory_creation_failure_without_appending_policy():
@@ -294,14 +309,14 @@ def test_hardened_default_listener_checks_systemd_proc_identity_and_contextual_p
         text=True,
         timeout=30,
     )
-    assert len(listener.run.call_args_list) == 5
-    for user, invocation in zip(("admin", "root"), listener.run.call_args_list[-2:], strict=True):
-        assert invocation.args[0] == [
-            "/usr/sbin/sshd",
-            "-T",
-            "-C",
-            f"user={user},addr=10.0.2.2,host=10.0.2.2,laddr=10.0.2.15,lport=22",
-        ]
+    assert [invocation.args[0] for invocation in listener.run.call_args_list[1:]] == [
+        ["/usr/sbin/sshd", "-t"],
+        ["/usr/sbin/sshd", "-T"],
+        *[
+            ["/usr/sbin/sshd", "-T", "-C", f"user={user},addr=10.0.2.2,host=10.0.2.2,laddr=10.0.2.15,lport=22"]
+            for user in ("admin", "root")
+        ],
+    ]
 
 
 @pytest.mark.parametrize(
@@ -483,23 +498,6 @@ def test_offline_rejects_baked_keys_including_empty_files_and_dangling_symlinks(
                 security.check_baked_keys()
             assert key.exists() or key.is_symlink()
             key.unlink()
-
-
-def test_contextual_policy_checks_both_users_and_actual_guest_addresses():
-    with (
-        patch.object(security, "check_listener") as listener,
-        patch.object(security, "sshd_config", return_value={**EXPECTED_SSH_POLICY, "usedns": "no"}) as daemon,
-    ):
-        security.check_ssh("10.0.2.2 45678 10.0.2.15 22")
-    listener.assert_called_once_with()
-    assert daemon.call_args_list == [
-        call("-t"),
-        call("-T"),
-        *[
-            call("-T", "-C", f"user={user},addr=10.0.2.2,host=10.0.2.2,laddr=10.0.2.15,lport=22")
-            for user in ("admin", "root")
-        ],
-    ]
 
 
 @pytest.mark.parametrize("user", ["admin", "root"], ids=["admin", "root"])
