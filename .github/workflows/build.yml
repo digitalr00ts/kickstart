@@ -45,6 +45,7 @@ permissions:
 # Keep task execution within each job's explicit tool selection.
 env:
   MISE_AUTO_INSTALL: 'false'
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
 
 concurrency:
   group: >-
@@ -98,6 +99,14 @@ jobs:
           # Do not detach host loops or remove runner tools to make space.
           losetup --find
           df -h .
+
+      - name: Cache uv downloads
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/uv
+          key: >-
+            uv-v1-${{ runner.os }}-${{ runner.arch }}-build-${{
+              hashFiles('uv.lock', 'pyproject.toml', '.python-version', 'mise.toml', 'mise.lock') }}
 
       - name: Build image
         run: mise run build "$FEDORA_VERSION" "$BUILD_ARCH"

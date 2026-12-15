@@ -12,6 +12,7 @@ permissions:
 
 env:
   MISE_AUTO_INSTALL: 'false'
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
 
 jobs:
   build:
@@ -31,6 +32,13 @@ jobs:
         with:
           version: 2026.11.14
           install_args: uv
+      - name: Cache uv downloads
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/uv
+          key: >-
+            uv-v1-${{ runner.os }}-${{ runner.arch }}-docs-${{
+              hashFiles('uv.lock', 'pyproject.toml', '.python-version', 'mise.toml', 'mise.lock') }}
       - name: Build documentation (strict)
         run: mise run docs:build
       - name: Upload Pages artifact

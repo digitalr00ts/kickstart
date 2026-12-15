@@ -9,6 +9,7 @@ permissions:
 # Keep task execution within each job's explicit tool selection.
 env:
   MISE_AUTO_INSTALL: 'false'
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name || github.sha }}
@@ -33,6 +34,13 @@ jobs:
         with:
           version: 2026.11.14
           install_args: uv node
+      - name: Cache uv downloads
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/uv
+          key: >-
+            uv-v1-${{ runner.os }}-${{ runner.arch }}-regression-${{
+              hashFiles('uv.lock', 'pyproject.toml', '.python-version', 'mise.toml', 'mise.lock') }}
       - name: Test host and workflow helpers (no image build or VM)
         run: mise run check
 
@@ -40,6 +48,9 @@ jobs:
   prek:
     name: Repository lint
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      PREK_HOME: ${{ github.workspace }}/.cache/prek
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -54,5 +65,19 @@ jobs:
         with:
           version: 2026.11.14
           install_args: uv prek ruff node jactionlint tombi rumdl ryl shuck zizmor typos
+      - name: Cache uv downloads
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/uv
+          key: >-
+            uv-v1-${{ runner.os }}-${{ runner.arch }}-lint-${{
+              hashFiles('uv.lock', 'pyproject.toml', '.python-version', 'mise.toml', 'mise.lock') }}
+      - name: Cache prek environments
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/prek
+          key: >-
+            prek-v1-${{ runner.os }}-${{ runner.arch }}-${{
+              hashFiles('.pre-commit-config.yaml', '.python-version', 'mise.toml', 'mise.lock') }}
       - name: Run pre-commit
         run: mise run lint

@@ -58,7 +58,7 @@ Keep these locations separate in the aggregate task; Node tests retain their nat
 Report parametrized scenario counts and platform/tool skip reasons separately for each host.
 CI runs helper regressions on `ubuntu-24.04` and `macos-latest`;
 these mocked/schema checks do not validate image assembly, KVM/HVF boot or physical hardware.
-The pre-commit job runs separately on Linux.
+The pre-commit job runs separately on Linux with a 15-minute timeout.
 
 ## Workflow Security
 
@@ -207,10 +207,24 @@ Grant `actions: write` only to the cleanup job for artifact deletion;
 keep workflow-level permissions read-only so future jobs do not inherit deletion access.
 Use `actions: read` for artifact retrieval.
 
-## Caching Tips
+## Dependency Caching
 
-- cache Python dependencies used by `uv`
-- avoid caching generated image artifacts unless release jobs require it
+Reuse mise-action's existing tool cache; do not add a second tool cache.
+Cache uv downloads under `.cache/uv` in the checkout for host regressions, lint, documentation and image assembly;
+set `UV_CACHE_DIR` explicitly so both hosts and the builder container use that path.
+Keep image tests without a dedicated uv cache:
+automatic `workflow_run` jobs have read-only cache access and cannot populate an image-test-only key.
+Defer that cache until a trusted push-triggered producer is justified; do not expand cache-write permissions.
+Cache prek hook environments separately under `.cache/prek`, selected through `PREK_HOME` in the lint job.
+Keep cache keys separate by job purpose, runner OS and architecture.
+Invalidate uv caches when Python dependency/configuration files or mise configuration/lockfiles change;
+invalidate prek environments when the hook configuration, Python version or mise configuration/lockfiles change.
+Use exact keys without fallback restore keys; rerun frozen dependency synchronization and all checks on cache hits.
+Treat caches as disposable acceleration, never validation evidence.
+Do not store secrets in caches; fork pull requests can read accessible base-branch caches,
+while pull-request cache writes remain scoped to their merge ref.
+Never cache `.venv`, generated images, overlays, test keys or private runtime state.
+Retain the existing artifact packaging, retention and upload rules independently of caches.
 
 ## Failure Triage Order
 
