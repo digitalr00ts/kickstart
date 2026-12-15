@@ -43,7 +43,10 @@ mise run check
 Use `mise run check` for Python, Node artifact and workflow regressions without hooks; `mise install` supplies Node.js.
 Use `mise run check:python` for the Python-only suite; it installs the test dependency group with the frozen lockfile.
 
-For direct execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
+For direct execution, run `uv run --group test --frozen python -m pytest tests`.
+Run archive helpers with `uv run --group test --frozen python -m pytest .github/workflows`.
+Keep these locations separate in the aggregate task; Node tests retain their native runner.
+Report parametrized scenario counts and platform/tool skip reasons separately for each host.
 CI runs helper regressions on `ubuntu-24.04` and `macos-latest`;
 these mocked/schema checks do not validate image assembly, KVM/HVF boot or physical hardware.
 The pre-commit job runs separately on Linux.

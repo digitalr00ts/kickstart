@@ -126,8 +126,24 @@ Use these tasks for narrower feedback:
 | `mise run check:kiwi`      | KIWI descriptions for both architecture profiles         |
 | `mise run lint:ansible`    | Repository-wide Ansible lint without fixes               |
 
-For direct Python execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
-The runner is stdlib `unittest`, but schema checks require Molecule from the test group even without a VM.
+For direct Python execution, run `uv run --group test --frozen python -m pytest tests`.
+Run workflow helpers separately with `uv run --group test --frozen python -m pytest .github/workflows`.
+Use pytest functions, plain assertions, narrow fixtures and named parameters for independent cases.
+Keep batched Ansible inputs together rather than launching a play for every parameter.
+Import shared helpers directly from `tests/`; pytest configures this import path for both test locations.
+Keep strict configuration/marker validation and skip reporting enabled through `pyproject.toml`.
+Schema checks still require Molecule from the test group even without a VM.
+
+Select cases and report slow tests with:
+
+```bash
+uv run --group test --frozen python -m pytest tests/test_vm_test.py -k uncertain_customization
+uv run --group test --frozen python -m pytest tests --durations=20
+uv run --group test --frozen python -m pytest --collect-only -q tests .github/workflows
+```
+
+Reconcile named scenarios rather than comparing pre-migration method totals with parametrized case counts.
+Report skips with their reasons; duration measurements alone do not establish a framework speedup.
 These helper checks do not build or boot an image.
 Compatibility runner mocks and Molecule schema checks likewise do not prove real role convergence.
 

@@ -274,7 +274,11 @@ The Python check tasks also sync their locked test dependencies automatically.
 Use `mise run check:python` for Python-only regressions with the required Molecule test dependencies,
 even for no-VM schema checks.
 See the [Development Guide](development.md) for aggregate checks and hooks.
-For direct execution, run `uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
+For direct execution, run `uv run --group test --frozen python -m pytest tests`.
+Run workflow helpers separately with `uv run --group test --frozen python -m pytest .github/workflows`.
+Select named cases with a node ID or `-k`; add `--durations=20` to report the slowest tests.
+Keep independent scenarios parametrized, but retain bounded Ansible batches and per-case outcome checks.
+Report pytest skips with their reasons; do not substitute helper results for unavailable native-tool evidence.
 CI runs these helper regressions on native Linux and macOS hosts; those jobs do not build or boot images.
 Run archive-content cases with GNU tar and zstd on `PATH`; they execute the complete Linux workflow packaging step.
 On macOS with BSD tar, those success cases are skipped;

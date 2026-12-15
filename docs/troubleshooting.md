@@ -173,9 +173,9 @@ Do not delete a live overlay or its backing image.
 
 ## Helper Checks Fail to Import Molecule
 
-Run `mise run check:python`, or explicitly use
-`uv run --group test --frozen python -m unittest discover -s tests -p 'test_*.py'`.
-The stdlib test runner still needs the test dependency group for Molecule schema validation;
+Run `mise run check:python`, or explicitly use `uv run --group test --frozen python -m pytest tests`.
+Use `uv run --group test --frozen python -m pytest .github/workflows` for archive helpers.
+The pytest runner needs the test dependency group for pytest and Molecule schema validation;
 plain `uv run python` can omit it in a fresh environment.
 
 ## CI Build Fails on Loop Devices or Mounts

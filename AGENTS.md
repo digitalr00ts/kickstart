@@ -65,7 +65,10 @@ Use `check` for Python, Node artifact and workflow tests without hooks; use `che
 Follow `docs/development.md` for aggregate checks, setup, Java/Jing prerequisites, and hook side effects.
 Use `mise run doctor [--scope build|test|all]` (default `all`) for read-only host prerequisite diagnostics.
 Keep diagnostics separate from runtime proof; doctor does not install tools or launch/start guests.
-Write Python regressions with stdlib `unittest` in `tests/test_*.py`; use Node's native test runner for `tests/test_*.cjs`.
+Write Python regressions as pytest functions in `tests/test_*.py` and `.github/workflows/test_*.py`.
+Use plain assertions, `pytest.raises`, narrow fixtures, and named parametrized cases; keep shared helpers importable from `tests`.
+Run each Python test location separately through its frozen test-group task; report skips with reasons.
+Use Node's native test runner for `tests/test_*.cjs`.
 Exercise error paths with mocks/shims before running privileged builds or guests.
 When runtime validation is required, run `mise run build`, then `mise run test`.
 Report helper tests, real image builds, VM boots, and physical-hardware validation as separate evidence.
