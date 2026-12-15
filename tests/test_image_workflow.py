@@ -1,6 +1,7 @@
 """Statically guard image workflow trust boundaries and diagnostic upload scope."""
 
 import shlex
+import subprocess
 from collections import Counter
 from pathlib import Path
 
@@ -161,6 +162,48 @@ def test_selector_and_download_bind_to_requested_or_triggering_build_run(steps):
         assert download["with"]["run-id"] == "${{ steps.artifact.outputs.run_id }}"
         assert download["with"]["name"] == "${{ steps.artifact.outputs.name }}"
         assert steps.index(selector) < steps.index(download)
+
+
+@pytest.mark.parametrize(
+    ("architecture", "firmware"),
+    [
+        pytest.param("x86_64", "ovmf", id="x86-64"),
+        pytest.param("aarch64", "qemu-efi-aarch64", id="aarch64"),
+        pytest.param("unsupported", None, id="reject-unsupported"),
+    ],
+)
+def test_firmware_shell_installs_only_native_package_or_rejects_architecture(steps, tmp_path, architecture, firmware):
+    scripts = [step["run"] for step in steps if "apt-get install" in step.get("run", "")]
+    assert len(scripts) == 1
+    script = scripts[0]
+    log = tmp_path / "sudo.calls"
+    sudo = tmp_path / "sudo"
+    sudo.write_text(
+        '#!/bin/bash\nprintf "%s\\0" "$@" >> "$SUDO_LOG"\nprintf "\\0" >> "$SUDO_LOG"\n',
+        encoding="utf-8",
+    )
+    sudo.chmod(0o755)
+    # Exclude system binaries from PATH so neither sudo nor apt can reach the host.
+    result = subprocess.run(  # noqa: S603 -- Execute repository shell with an isolated fake sudo.
+        ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={"PATH": str(tmp_path), "SUDO_LOG": str(log), "IMAGE_ARCH": architecture},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    calls = [call.split("\0") for call in log.read_text(encoding="utf-8").split("\0\0") if call] if log.exists() else []
+
+    if firmware is None:
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert not calls
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == [
+            ["apt-get", "update"],
+            ["apt-get", "install", "-y", firmware, "libguestfs-tools", "zstd", "openssh-client"],
+        ]
 
 
 def test_cleanup_and_failure_upload_declarations_allow_only_snapshot_logs(job, steps):

@@ -95,8 +95,14 @@ jobs:
 
       - name: Install firmware and guest tools
         run: |
+          set -euo pipefail
+          case "$IMAGE_ARCH" in
+            x86_64) readonly firmware=ovmf ;;
+            aarch64) readonly firmware=qemu-efi-aarch64 ;;
+            *) printf 'Unsupported native architecture: %s\n' "$IMAGE_ARCH" >&2; exit 1 ;;
+          esac
           sudo apt-get update
-          sudo apt-get install -y ovmf qemu-efi-aarch64 libguestfs-tools zstd openssh-client
+          sudo apt-get install -y "$firmware" libguestfs-tools zstd openssh-client
 
       - name: Install test tools
         uses: jdx/mise-action@v5.3.0
