@@ -6,13 +6,13 @@ Workflow definitions are not evidence of a successful end-to-end image build or 
 
 ## Workflow Layout
 
-| Workflow                | Trigger                                                | Responsibility                                                                       |
-| ----------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `ci.yaml`               | Push and pull request                                  | Native Linux/macOS no-VM regressions; separate Linux pre-commit hooks through `prek` |
-| `docs.yml`              | Push to `trunk`, pull request; manual dispatch         | Strict documentation build; publish trusted `trunk` builds to GitHub Pages           |
-| `build.yml`             | Selected source changes; manual dispatch               | Native Fedora image build and artifact upload                                        |
-| `test-image.yml`        | Successful trusted `trunk` push build; manual dispatch | Artifact retrieval, integrity checks and real Molecule VM validation                 |
-| `cleanup-artifacts.yml` | Weekly schedule; manual dispatch                       | Expiry-aware artifact cleanup or preview                                             |
+| Workflow                | Trigger                                                               | Responsibility                                                                       |
+| ----------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `ci.yaml`               | Push and pull request                                                 | Native Linux/macOS no-VM regressions; separate Linux pre-commit hooks through `prek` |
+| `docs.yml`              | Selected changes on `trunk` pushes and pull requests; manual dispatch | Strict documentation build; publish trusted `trunk` builds to GitHub Pages           |
+| `build.yml`             | Selected source changes; manual dispatch                              | Native Fedora image build and artifact upload                                        |
+| `test-image.yml`        | Successful trusted `trunk` push build; manual dispatch                | Artifact retrieval, integrity checks and real Molecule VM validation                 |
+| `cleanup-artifacts.yml` | Weekly schedule; manual dispatch                                      | Expiry-aware artifact cleanup or preview                                             |
 
 Use `security.yml` for authenticated workflow-security audits on trusted `trunk` pushes,
 weekly schedules and manual dispatch.
@@ -83,8 +83,14 @@ Protect `trunk` against untrusted pushes; reevaluate the exception if those trus
 ## Documentation Publishing
 
 Run `mise run docs:build` to build the Zensical site with frozen docs dependencies and fail on warnings.
-Use `docs.yml` to check pull requests and publish successful builds from `trunk`,
+Use `docs.yml` to check selected pull-request changes and publish successful builds from `trunk`,
 without building images or launching VMs.
+Trigger automatic runs only for changes under `docs/`, `zensical.toml`, Python dependency/configuration files
+(`pyproject.toml`, `uv.lock`, `.python-version`),
+mise configuration/lockfiles, the documentation workflow, or the action lockfile; retain manual dispatch for any ref.
+Do not require the path-filtered documentation check in branch protection:
+unrelated changes skip the workflow and can leave that required check pending.
+Keep unconditional CI checks as merge gates.
 Manual dispatch also publishes only when the selected ref is `trunk`;
 pull requests never upload or deploy Pages artifacts.
 Upload only generated `site/` output as the Pages artifact with one-day retention; keep it untracked.

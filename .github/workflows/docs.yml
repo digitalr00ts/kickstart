@@ -4,7 +4,27 @@ name: Documentation
 on:
   push:
     branches: [trunk]
-  pull_request: {}
+    paths:
+      - docs/**
+      - zensical.toml
+      - pyproject.toml
+      - uv.lock
+      - .python-version
+      - mise.toml
+      - mise.lock
+      - .github/workflows/docs.yml
+      - .github/workflows/actions.lock
+  pull_request:
+    paths:
+      - docs/**
+      - zensical.toml
+      - pyproject.toml
+      - uv.lock
+      - .python-version
+      - mise.toml
+      - mise.lock
+      - .github/workflows/docs.yml
+      - .github/workflows/actions.lock
   workflow_dispatch: {}
 
 permissions:

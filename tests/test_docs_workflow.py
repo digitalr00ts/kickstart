@@ -40,6 +40,24 @@ def test_publishing_requires_trunk_and_build_dependency(deploy, uploads, workflo
         assert upload["if"] == deploy["if"]
 
 
+def test_documentation_filters_cover_identical_build_inputs_and_keep_manual_dispatch(workflow) -> None:
+    events = workflow["on"]
+    assert "workflow_dispatch" in events
+    push_paths = events["push"]["paths"]
+    assert push_paths == events["pull_request"]["paths"]
+    assert {
+        "docs/**",
+        "zensical.toml",
+        "pyproject.toml",
+        "uv.lock",
+        ".python-version",
+        "mise.toml",
+        "mise.lock",
+        ".github/workflows/docs.yml",
+        ".github/workflows/actions.lock",
+    } <= set(push_paths)
+
+
 def test_only_deploy_job_can_publish(build, deploy, workflow) -> None:
     """Keep elevated permissions away from checked-out repository code."""
     assert workflow["permissions"] == {"contents": "read"}
