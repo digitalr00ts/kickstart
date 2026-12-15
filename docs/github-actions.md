@@ -234,6 +234,28 @@ while pull-request cache writes remain scoped to their merge ref.
 Never cache `.venv`, generated images, overlays, test keys or private runtime state.
 Retain the existing artifact packaging, retention and upload rules independently of caches.
 
+## Optimization Next Steps
+
+- [ ] Complete `mise run check` with sufficient time for local Ansible integration before merging.
+  Keep fast/helper results separate from comprehensive acceptance; rerun `mise run lint` and `mise run docs:build`.
+- [ ] Measure at least three comparable cold-cache and warm-cache Actions runs per host/architecture.
+  Record queue time, mise setup, cache restore/save, dependency installation, checks, and total job duration;
+  compare runner execution time separately from end-to-end elapsed time.
+- [ ] Confirm cache hits after an unchanged lockfile run, misses after dependency/configuration changes,
+  and successful execution with caches unavailable.
+  Remove caches whose transfer overhead exceeds their benefit.
+- [ ] Confirm documentation builds run for each filtered input and manual dispatch, but not unrelated source changes.
+  Check branch protection/rulesets before requiring or renaming checks;
+  use an always-reporting gate if documentation validation must become required.
+- [ ] Review branch-protection requirements before deduplicating branch-push and pull-request CI runs.
+  Preserve protected-branch push checks, fork-PR coverage and `mise run check` on Linux and macOS.
+  Do not change image-build triggers as part of that optimization.
+- [ ] Run real native image builds and VM tests on both architectures.
+  Record KVM versus TCG, firmware resolution, boot, verification and confirmed teardown separately from helper tests;
+  do not infer runtime success from mocked firmware package-selection checks.
+- [ ] Reassess the lint timeout against observed cold-cache duration and check for cancellations or cache churn.
+  Report measured improvements and regressions before claiming a speedup.
+
 ## Failure Triage Order
 
 1. Read pre-commit output first.
